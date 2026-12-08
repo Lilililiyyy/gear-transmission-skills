@@ -106,6 +106,8 @@ python -m gear_transmission replay output/example --output output/example_replay
 
 输出目录须为新目录。随附输入：[单工况](skills/cylindrical-gear-analysis/assets/single_case.json) · [多工况修形比较](skills/cylindrical-gear-analysis/assets/crown_study.json)。
 
+Skills v0.7.0 已包含独立求解器 v0.4.0 的内核。两边的 28/56 齿、80 N·m 轴系案例输入相同，Skills 仅在外层增加 `schema` 与 `case` 请求包装。已安装 Skills v0.7.0 的用户，将上述 `run` 命令的输入替换为 `skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json` 即可运行，并沿用 `replay` 复算，无需重复安装独立包。[轴系耦合示例](skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json) · [Cylindrical-Gear-LTCA v0.4.0 正式发布](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA/releases/tag/v0.4.0)
+
 多方案的标准接触比较图位于 `plots/point_NNN/07_contact_pass_comparison.png`。已有结果可按新版显示规则重绘：
 
 ```bash

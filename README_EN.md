@@ -108,6 +108,8 @@ python -m gear_transmission replay output/example --output output/example_replay
 
 Output directories must be new. Bundled inputs: [single condition](skills/cylindrical-gear-analysis/assets/single_case.json) · [multi-condition modification comparison](skills/cylindrical-gear-analysis/assets/crown_study.json).
 
+Skills v0.7.0 already includes the standalone solver's v0.4.0 kernel. Both shaft-bearing examples use the same 28/56-tooth, 80 N·m inputs, with Skills adding only the outer `schema` and `case` request wrapper. Users with Skills v0.7.0 installed can replace the input in the `run` command above with `skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json`, then use `replay` as usual, without installing the standalone package again. [Shaft-bearing example](skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json) · [Cylindrical-Gear-LTCA v0.4.0 release](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA/releases/tag/v0.4.0)
+
 Standard study runs export common-scale contact comparisons to `plots/point_NNN/07_contact_pass_comparison.png`. To redraw an existing run:
 
 ```bash
