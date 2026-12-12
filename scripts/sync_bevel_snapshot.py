@@ -45,7 +45,8 @@ def committed_files(source, commit):
 
 
 def sync(source, *, check=False):
-    root = root_path()
+    # Windows 临时目录可能使用短路径。根目录与待写文件均展开后再做边界检查。
+    root = root_path().resolve()
     source = Path(source).resolve()
     def git(*args):
         return subprocess.check_output(['git', '-C', str(source), *args], text=True, encoding='utf-8').strip()

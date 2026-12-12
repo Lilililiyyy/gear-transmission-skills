@@ -39,7 +39,8 @@ class SnapshotSyncTests(unittest.TestCase):
             (root / 'src/gear_transmission/bevel_snapshot.json').write_bytes(b'{"files":{}}')
             (root / 'scripts').mkdir()
             (root / 'scripts/release.py').touch()
-            with patch.object(bevel, 'root_path', return_value=root):
+            # 以同一目录的另一种写法模拟短路径，确保各平台都覆盖路径规范化。
+            with patch.object(bevel, 'root_path', return_value=source / '..'):
                 bevel.sync(source)
                 bevel.sync(source, check=True)
                 target = root / 'packages/bevel-gear-design/bevel_gear'
