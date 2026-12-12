@@ -295,7 +295,8 @@ def empty_geometry_patch_evidence(evidence,grid):
         material_domain_certified=False,geometry_only=True)
 
 
-def build_geometry_templates(loaded,prepared_surface,output,*,query_factory=None,progress=None):
+def build_geometry_templates(loaded,prepared_surface,output,*,query_factory=None,progress=None,
+        include_boundary_candidates=False):
     """逐相逐档fresh查询并流式存模板；不把全周期mask同时常驻。"""
     from .generated_tca import solve_generated_tca
     output=Path(output);output.mkdir(parents=True,exist_ok=False);case=loaded['case'];base=loaded['base_case']
@@ -312,15 +313,17 @@ def build_geometry_templates(loaded,prepared_surface,output,*,query_factory=None
             current=deepcopy(template);diagnostics=[]
             for patch in current['patches']:
                 grid,window=repartition_grid(patch['grid'],*level['spacing_m']);patch['grid']=grid
-                mask,evidence=evaluate_grid(query.query,patch['tooth_offset'],grid)
-                if evidence['completed'] is not True:
+                mask,evidence=evaluate_grid(query.query,patch['tooth_offset'],grid,
+                    include_boundary_candidates=include_boundary_candidates)
+                if evidence['completed'] is not True and not include_boundary_candidates:
                     write_json(output/'unresolved'/level['name']/f'phase_{i:04d}_k{patch["tooth_offset"]}.json',
                         dict(phase_index=i,level=level['name'],tooth_offset=patch['tooth_offset'],evidence=evidence,unknown_is_not_OUT=True))
                     raise ArithmeticError('fresh CAD查询仍有未决点，不能当OUT或生成完整模板')
-                empty=None if mask.any() else empty_geometry_patch_evidence(evidence,grid)
+                has_boundary=include_boundary_candidates and any(any(row) for row in evidence['boundary_extension_candidate_mask'])
+                empty=None if mask.any() or has_boundary or evidence['completed'] is not True else empty_geometry_patch_evidence(evidence,grid)
                 patch['requested_mask']=mask
                 diagnostics.append(dict(tooth_offset=patch['tooth_offset'],window=window,empty_geometry_patch=empty,**evidence))
-            if not any(p['requested_mask'].any() for p in current['patches']):
+            if not include_boundary_candidates and not any(p['requested_mask'].any() for p in current['patches']):
                 write_json(output/'rejected_all_empty'/level['name']/f'phase_{i:04d}.json',
                     dict(phase_index=i,level=level['name'],patches=diagnostics,
                         original_tooth_offsets=[p['tooth_offset'] for p in current['patches']],pressure_zero_certified=False))
@@ -431,7 +434,7 @@ class FiniteCADQueries:
         return dict(valid=valid,torque=torque,status=status,unresolved=unresolved)
 
 
-def evaluate_grid(query,k,grid):
+def evaluate_grid(query,k,grid,*,include_boundary_candidates=False):
     """全部新中心与独立四角重查；返回mask及完整未知/拒绝位置证据。"""
     import numpy as np
     nx,ny=grid['x_count'],grid['y_count'];dx,dy=grid['spacing_x_m'],grid['spacing_y_m'];ox,oy=grid['origin_xy_m']
@@ -446,8 +449,25 @@ def evaluate_grid(query,k,grid):
         return dict(reason_counts={str(k):int(v) for k,v in zip(keys,counts)},unresolved_count=len(unknown),
             unresolved=[dict(row=int(i//shape[1]),column=int(i%shape[1]),reason=str(status[i])) for i in unknown])
     corner_e=evidence(corners,(ny+1,nx+1));center_e=evidence(centers,(ny,nx))
-    return mask,dict(total_cells=nx*ny,requested_cells=int(mask.sum()),all_center_and_corner_positions_requeried=True,
+    result=dict(total_cells=nx*ny,requested_cells=int(mask.sum()),all_center_and_corner_positions_requeried=True,
         torque_direction_rejected_centers=int((centers['valid']&~centers['torque']).sum()),
         incomplete_CAD_corner_cells=int((~complete).sum()),corners=corner_e,centers=center_e,
         completed=corner_e['unresolved_count']==0 and center_e['unresolved_count']==0)
+    if include_boundary_candidates:
+        known_outside={'outside_trimmed_face','OCP_proven_outside_trimmed_face',
+            'proven_outside_positive_NURBS_control_hull'}
+        def outside(value):
+            return np.asarray([not valid and not unknown and
+                str(reason).rsplit(':',1)[-1] in known_outside
+                for valid,unknown,reason in zip(value['valid'],value['unresolved'],value['status'])],dtype=bool)
+        def stencil(corner,center):
+            c=corner.reshape(ny+1,nx+1)
+            return np.stack((c[:-1,:-1],c[1:,:-1],c[:-1,1:],c[1:,1:],center.reshape(ny,nx)))
+        outside_points=stencil(outside(corners),outside(centers))
+        admissible_points=stencil(corners['valid']&corners['torque'],centers['valid']&centers['torque'])
+        # 至少一点可接触、一点已知面外。未知、斜率和反向力臂不作为裁切许可。
+        extension=~mask&outside_points.any(axis=0)&admissible_points.any(axis=0)&(outside_points|admissible_points).all(axis=0)
+        result['boundary_extension_candidate_mask']=extension.tolist()
+        result['cad_exterior_probe_mask']=outside_points.all(axis=0).tolist()
+    return mask,result
 

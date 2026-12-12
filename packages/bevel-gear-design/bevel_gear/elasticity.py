@@ -121,12 +121,15 @@ class ElasticSystem:
     """已组装并固定边界的系统；重复载荷复用同一稀疏分解。"""
 
     def __init__(self, mesh, material, fixed_nodes, *, maximum_dofs=120000,
-            factorization_ordering='symmetric',factorization_factory=None):
+            factorization_ordering='symmetric',factorization_factory=None, assembly_batch_elements=None):
         np, sparse, splu = _numeric()
         if factorization_ordering not in ('symmetric','colamd'):
             raise ValueError('稀疏排序须为symmetric或colamd；不改变弹性刚度矩阵')
         if factorization_factory is not None and not callable(factorization_factory):
             raise ValueError('自定义分解工厂须为接收Kff的可调用对象')
+        if assembly_batch_elements is not None and (isinstance(assembly_batch_elements, bool)
+                or not isinstance(assembly_batch_elements, int) or assembly_batch_elements < 1):
+            raise ValueError('刚度组装批量须为正整数个单元')
         if not isinstance(mesh, TetraMesh):
             raise TypeError("实体网格须为TetraMesh")
         nodes = np.asarray(mesh.nodes_m, dtype=float)
@@ -156,13 +159,23 @@ class ElasticSystem:
         self.nodes, self.tetrahedra = nodes, tetra
         self.b, self.volumes = _element_kinematics(nodes[tetra], np)
         self.dofs = (3 * tetra[:, :, None] + np.arange(3)).reshape((-1, 12))
-        local = np.einsum("eai,ab,ebj,e->eij", self.b, self.constitutive, self.b, self.volumes, optimize=True)
-        rows = np.repeat(self.dofs, 12, axis=1).ravel()
-        cols = np.tile(self.dofs, (1, 12)).ravel()
-        self.stiffness = sparse.coo_matrix((local.ravel(), (rows, cols)), shape=(ndof, ndof)).tocsc()
-        # 全局K已独立组装；单元K及重复COO索引不再使用。先释放，避免
-        # 百万单元的临时数组与大型稀疏因子同时占用数十GB内存。
-        del local,rows,cols
+        def assemble(start, stop):
+            shape_matrix = self.b[start:stop]
+            local = np.einsum("eai,ab,ebj,e->eij", shape_matrix, self.constitutive,
+                              shape_matrix, self.volumes[start:stop], optimize=True)
+            coo_dofs = self.dofs[start:stop]
+            # 在可表示的规模直接生成32位COO索引，免去构造CSC时的转换副本。
+            if max(ndof, local.size) <= np.iinfo(np.int32).max:
+                coo_dofs = coo_dofs.astype(np.int32, copy=False)
+            rows = np.repeat(coo_dofs, 12, axis=1).ravel()
+            cols = np.tile(coo_dofs, (1, 12)).ravel()
+            return sparse.coo_matrix((local.ravel(), (rows, cols)), shape=(ndof, ndof)).tocsc()
+
+        step = len(tetra) if assembly_batch_elements is None else assembly_batch_elements
+        self.stiffness = assemble(0, step)
+        for start in range(step, len(tetra), step):
+            # 逐批合并相同全局自由度。批间加法的结合次序与一次组装有浮点差异。
+            self.stiffness += assemble(start, start + step)
         self.fixed_dofs = (3 * fixed[:, None] + np.arange(3)).ravel()
         self.free_dofs = np.setdiff1d(np.arange(ndof), self.fixed_dofs)
         if len(self.free_dofs) == 0:
@@ -195,6 +208,7 @@ class ElasticSystem:
             model="三维各向同性小变形线弹性；四节点常应变四面体",
             boundary="所列节点的三个平移自由度均固定；不包含轴/轴承柔度",
             units="m/N/Pa", minimum_relative_lu_pivot=relative_pivot,
+            assembly_batch_elements=assembly_batch_elements,
             sparse_factorization_ordering=factorization_ordering if factorization_factory is None else 'external_factory',
             sparse_factorization_diagnostics=dict(factor_diagnostics))
 

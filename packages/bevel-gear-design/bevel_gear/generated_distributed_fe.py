@@ -278,9 +278,15 @@ def solve_distributed_contact_system(prepared, system, pinion_torque_nm, *, maxi
                 mapping=q['mappings'][m];u=displacements[m]
                 elastic+=float(mapping['weights']@u[mapping['nodes']]@q['coefficients_local'][m])
             point_gaps.append(q['gap_m']+elastic-q['levers_m']['wheel']*equilibrium['theta_rad'])
-        if active[index]:cells.append(dict(tooth_offset=record['tooth_offset'],row=record['row'],column=record['column'],
-            pressure_pa=float(pressures[index]),force_plane_n=float(forces[index]),area_plane_m2=float(areas[index]),
-            area_actual_first_m2=record['actual_area_m2']['pinion'],first_corner_points_world_m=record['first_corner_points_world_m']))
+        if active[index]:
+            cell=dict(tooth_offset=record['tooth_offset'],row=record['row'],column=record['column'],
+                pressure_pa=float(pressures[index]),force_plane_n=float(forces[index]),area_plane_m2=float(areas[index]),
+                area_actual_first_m2=record['actual_area_m2']['pinion'])
+            if record.get('coverage',{}).get('accepted_partial'):
+                cell.update(physical_boundary_partial=True,nominal_area_plane_m2=record['nominal_area_plane_m2'])
+            else:
+                cell['first_corner_points_world_m']=record['first_corner_points_world_m']
+            cells.append(cell)
     energy=sum(r['strain_energy_j'] for r in responses.values())
     stiffness=float(levers[np.flatnonzero(active)]@np.linalg.solve(columns(np.flatnonzero(active))[active],levers[active]))
     timing['quadrature_diagnostic_seconds']=perf_counter()-phase_tick;timing['queried_C_columns']=len(cache)
@@ -311,11 +317,20 @@ def solve_distributed_contact_system(prepared, system, pinion_torque_nm, *, maxi
         if not count:continue
         area=patch['grid'].spacing_x_m*patch['grid'].spacing_y_m;field=np.zeros(valid.shape);field[valid]=forces[cursor:cursor+count]
         elastic=np.zeros(valid.shape);elastic[valid]=opening[cursor:cursor+count]
-        mask=np.zeros(valid.shape,dtype=bool);mask[valid]=active[cursor:cursor+count];cursor+=count
+        mask=np.zeros(valid.shape,dtype=bool);mask[valid]=active[cursor:cursor+count]
         result['selected_tooth_offsets'].append(patch['tooth_offset'])
-        result['fields'].append(dict(tooth_offset=patch['tooth_offset'],pressure_pa=field/area,
-            forces_n=field,valid_mask=valid.copy(),contact_mask=mask,cell_area_m2=area,elastic_deflection_m=elastic))
-        padded=np.pad(valid,1,constant_values=False)
+        field_record=dict(tooth_offset=patch['tooth_offset'],pressure_pa=field/area,
+            forces_n=field,valid_mask=valid.copy(),contact_mask=mask,cell_area_m2=area,elastic_deflection_m=elastic)
+        if 'native_effective_cell_area_m2' in patch:
+            effective=np.zeros(valid.shape);effective[valid]=areas[cursor:cursor+count]
+            if not np.array_equal(effective,patch['native_effective_cell_area_m2']):
+                raise ArithmeticError('有效面元面积与当前积分列不一致')
+            field_record['integration_area_plane_m2']=effective
+            field_record['pressure_pa'][valid]=pressures[cursor:cursor+count]
+        result['fields'].append(field_record)
+        cursor+=count
+        exterior=np.asarray(patch.get('native_physical_exterior_mask',np.zeros_like(valid)),dtype=bool)
+        padded=np.pad(valid|exterior,1,constant_values=False)
         interior=padded[1:-1,:-2]&padded[1:-1,2:]&padded[:-2,1:-1]&padded[2:,1:-1]
         boundary_checks.append(dict(tooth_offset=patch['tooth_offset'],touches_window_edge=bool(mask[0].any() or mask[-1].any() or mask[:,0].any() or mask[:,-1].any()),
             touches_invalid_candidate_neighbor=bool((mask&~interior).any())))

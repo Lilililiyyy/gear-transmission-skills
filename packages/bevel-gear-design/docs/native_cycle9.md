@@ -2,7 +2,7 @@
 
 案例 `examples/spiral_17_47_relieved_native_fe_cycle9_case.json` 给出一个齿距内包含两端点的九个离散姿态，直接用于重建随附有限元采样结果。主动轮扭矩为−64 N·m，材料为E=210 GPa、ν=0.3，两轮采用30 μm齿顶修缘。显式从动角只作为外迭代初值，实际受载角及载荷分配重新求解。
 
-本版案例使用完整压力面元分支。边缘部分面元的接触约束与积分求解列入下一版本；当前入口在QP前拒绝部分面元，不将其删除、缩小请求范围或当作零压力。这里的九个指定姿态不包含该分支，增加其他姿态或改变工况仍须通过原覆盖与接触检查。
+本案例使用完整压力面元分支。已知物理边界的裁切格可通过独立的[部分面元接触接口](native_partial_cells.md)显式求解。增加实际齿轮相位时，须为裁切格提供可核实的真实工作面边界与候选格输入，并通过原覆盖与接触检查。
 
 ## 准备和求解
 
@@ -55,7 +55,7 @@ python examples/replot_native_response.py --output output/native-response --lang
 
 `examples/spiral_17_47_relieved_native_fe_cycle9_case.json` defines nine discrete positions, including both ends of one tooth pitch, for the 17/47 spiral-bevel pair. The pinion torque is −64 N·m, E = 210 GPa, ν = 0.3, and both members have 30 μm tip relief. The explicit follower angles are numerical initial guesses; the loaded geometry and contact forces are solved at every position.
 
-This release uses complete pressure cells. Contact constraints and integration for partially covered boundary cells are planned for the next version; the current solver rejects them before QP rather than discarding them or treating them as unloaded. The nine specified positions do not require that branch. Other positions and loads must independently satisfy the same coverage and contact checks.
+This case uses complete pressure cells. An [explicit boundary-cell API](native_partial_cells.md) integrates cells clipped by a declared physical edge. Extending this gear case to additional positions requires supplying the actual flank edges and candidate cells and passing the coverage and contact checks.
 
 The commands above generate a plan, build the CAD and mesh, and solve using the retained mesh files with explicit numerical-engine resource limits. The bulk size control is 1 mm, the background-track control is 100 μm, and the additional 50 μm local tracks originate only at driver angle zero. Their source list remains `[0.0]`. The explicit `allow_global_background` policy permits the other eight positions to use this nonuniform mesh; it certifies neither fine coverage throughout the cycle nor a spatial error bound. CAD identity, unknown-query, native FE coverage, mean-geometry, equilibrium, Ku and contact checks remain active. Rebuilt CAD or mesh bytes can differ across engine versions; incompatible identities are rejected.
 

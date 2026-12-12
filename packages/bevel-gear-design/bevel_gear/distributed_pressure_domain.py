@@ -244,6 +244,35 @@ def restore_distributed_geometry(geometry):
     return restored
 
 
+def _audit_effective_pressure_forces(fields, keys, area_by_column, forces):
+    """逐实际压力列校核 Pa×m²=N，确认裁切面积与原节点载荷使用同一合力。"""
+    import numpy as np
+    field_keys, area_blocks, pressure_blocks = [], [], []
+    for field in fields:
+        valid = np.asarray(field['valid_mask'])
+        area = np.asarray(field['integration_area_plane_m2'], dtype=float) if 'integration_area_plane_m2' in field else (
+            np.where(valid, _finite(field['cell_area_m2'], '完整参考面元面积'), 0.))
+        pressure = np.asarray(field['pressure_pa'], dtype=float)
+        if (valid.ndim != 2 or valid.dtype.kind != 'b' or area.shape != valid.shape or
+                pressure.shape != valid.shape or not np.isfinite(area).all() or not np.isfinite(pressure).all() or
+                np.any(area[valid] <= 0.) or np.any(area[~valid] != 0.) or np.any(pressure < 0.) or np.any(pressure[~valid] != 0.)):
+            raise ValueError('原生裁切压力、有效积分面积与有效格掩码不一致')
+        field_keys.extend((field['tooth_offset'], int(j), int(i)) for j, i in zip(*np.nonzero(valid)))
+        area_blocks.append(area[valid])
+        pressure_blocks.append(pressure[valid])
+    if not np.array_equal(field_keys, keys):
+        raise ValueError('原生有效投影面积及压力索引与W列不一致')
+    areas = np.concatenate(area_blocks)
+    if not np.allclose(areas, area_by_column, rtol=2e-12, atol=1e-24):
+        raise ValueError('原生压力场有效面积与独立重建的原几何格不一致')
+    pressures = np.concatenate(pressure_blocks)
+    errors = np.abs(pressures*areas-forces)
+    if not np.allclose(pressures*areas, forces, rtol=2e-10, atol=1e-9):
+        raise ArithmeticError('原生裁切压力乘有效面积与实际W列所受合力不一致')
+    return dict(passed=True, checked_cell_count=len(keys), maximum_force_error_n=float(errors.max()),
+        effective_area_plane_identity=numeric_array_identity(areas))
+
+
 def audit_distributed_response(prepared, system, result, *, body_response_evidence=None):
     """用真实W重算Wf、平均弹性开口和合力矩，并绑定同次u/网格/Ku残差。
 
@@ -269,6 +298,10 @@ def audit_distributed_response(prepared, system, result, *, body_response_eviden
     force_from_fields = np.concatenate([np.asarray(field['forces_n'])[np.asarray(field['valid_mask'], dtype=bool)] for field in result['fields']])
     if not np.array_equal(force_from_fields, forces):
         raise ValueError('原P0二维合力与实际W列排序不一致')
+    effective_force_check = None
+    if native_proof is not None and native_proof.get('partial_cells_independently_checked'):
+        effective_force_check = _audit_effective_pressure_forces(result['fields'], native_keys,
+            native_proof.pop('recomputed_effective_cell_areas_m2'), forces)
     response = distributed_body_identity(result)
     checks, openings, matrix_identity = {}, [], {}; native_energies = []
     for member, matrix in matrices.items():
@@ -359,6 +392,8 @@ def audit_distributed_response(prepared, system, result, *, body_response_eviden
             total_recomputed_FE_strain_energy_j=summed, condensed_energy_relative_error=energy_error,
             definition='真实FE交片平均g0/W/力臂独立重建，原Wf/Wᵀu与两体Ku−F/能量；非NURBS采样')
         evidence['passed'] = evidence['passed'] and energy_error <= 1e-8
+    if effective_force_check is not None:
+        evidence['effective_pressure_force_check'] = effective_force_check
     return evidence
 
 

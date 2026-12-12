@@ -59,7 +59,7 @@ class BevelWorkflowTests(unittest.TestCase):
             replay_run(self.output/'run', self.output/'replay')
 
     def test_identity_is_pinned(self):
-        self.assertEqual(identity()['source_commit'], '05da3ac166a750a6326907af5bd0dba8aa6ab034')
+        self.assertEqual(identity()['source_commit'], 'e476547d97d4f225994a9caf2bf8e443004407c8')
 
 
 if __name__ == '__main__':

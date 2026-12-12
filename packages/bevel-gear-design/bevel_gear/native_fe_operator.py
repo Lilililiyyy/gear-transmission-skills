@@ -84,7 +84,8 @@ def _body_at_frames(data,frames,member):
 
 
 def build_native_fe_contact_operator(compact,patches,frames,reference_follower_angle_rad,*,
-        driving_angle_rad=0.,pinion_torque_nm=None,pinion_to_wheel_ratio=None,batch_cells=128,source_identity=None):
+        driving_angle_rad=0.,pinion_torque_nm=None,pinion_to_wheel_ratio=None,batch_cells=128,source_identity=None,
+        allow_partial_cells=False):
     """新建显式FE_boundary operator，无cache/私有文件/体刚度依赖。
 
     compact为pinion/wheel各自的{k:真实facet字典}，也可各给单个k=0
@@ -93,6 +94,7 @@ def build_native_fe_contact_operator(compact,patches,frames,reference_follower_a
     """
     import numpy as np
     from .halfspace_contact import RectangularContactGrid
+    if not isinstance(allow_partial_cells,bool):raise ValueError('部分面元开关须为布尔值')
     if set(compact)!=set(MEMBERS):raise ValueError('原生齿轮接触须提供pinion/wheel两体实际facet')
     compact={m:({0:compact[m]} if 'nodes_m' in compact[m] else compact[m]) for m in MEMBERS}
     prepared=[];seen=set()
@@ -108,6 +110,7 @@ def build_native_fe_contact_operator(compact,patches,frames,reference_follower_a
         p.setdefault('source_material_reference_frames',deepcopy(frames));p['frames']=deepcopy(frames);prepared.append(p)
     if not prepared:raise ValueError('须提供至少一个实际接触patch')
     geometry=dict(patches=prepared,driving_angle_rad=driving_angle_rad,reference_follower_angle_rad=reference_follower_angle_rad)
+    if allow_partial_cells:geometry['allow_partial_cells']=True
     for key,value in (('driving_angle_rad',driving_angle_rad),('pinion_torque_nm',pinion_torque_nm),('pinion_to_wheel_ratio',pinion_to_wheel_ratio)):
         if value is not None:
             if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):raise ValueError(key+'须为有限SI数值')
@@ -136,11 +139,12 @@ def _restore_geometry(data):
     import numpy as np
     from .halfspace_contact import RectangularContactGrid
     result=dict(data);result['patches']=[]
-    bool_fields={'valid_mask','source_valid_mask','native_partial_cell_mask','native_center_ray_valid_mask','corner_valid_mask'}
+    bool_fields={'valid_mask','source_valid_mask','native_partial_cell_mask','native_center_ray_valid_mask','corner_valid_mask',
+        'partial_boundary_mask','physical_exterior_mask','native_physical_exterior_mask'}
     array_fields={'gaps_m','wheel_lever_arms_m','pinion_lever_arms_m','wheel_normal_moment_arms_m','pinion_normal_moment_arms_m',
         'surface_slopes','opposing_normal_angles_rad','first_surface_area_jacobian','second_surface_area_jacobian',
         'first_points_world_m','second_points_world_m','first_outward_normals_world','second_outward_normals_world',
-        'first_corner_points_world_m','second_corner_points_world_m'}
+        'first_corner_points_world_m','second_corner_points_world_m','native_effective_cell_area_m2'}
     for original in data['patches']:
         patch=dict(original);patch['grid']=RectangularContactGrid(**patch['grid']) if isinstance(patch['grid'],dict) else patch['grid']
         for field in bool_fields:
@@ -254,7 +258,7 @@ def _merge_batches(batches,bodies):
             h['requested_cell_index']+=cell_offset;h['coverage']['requested_cell_index']+=cell_offset
             if h['coverage']['record_index'] is not None:h['coverage']['record_index']+=column_offset
         records.extend(b['records']);partial.extend(b['partial_records']);statuses.extend(b['cell_statuses'])
-        cell_offset+=b['requested_cell_count'];column_offset+=b['complete_cell_count']
+        cell_offset+=b['requested_cell_count'];column_offset+=len(b['records'])
     for key in arrays:
         if key in ('piece_cell_indices','cell_to_column','piece_vertex_offsets'):continue
         out[key]=np.concatenate([b[key] for b in batches],axis=0)
@@ -262,7 +266,7 @@ def _merge_batches(batches,bodies):
     for b in batches:
         ids.append(b['piece_cell_indices']+cell_offset);c=b['cell_to_column'].copy();c[c>=0]+=column_offset;columns.append(c)
         offsets.append(b['piece_vertex_offsets'][:-1]+vertex_offset)
-        cell_offset+=b['requested_cell_count'];column_offset+=b['complete_cell_count'];vertex_offset+=len(b['piece_vertices_xy_m'])
+        cell_offset+=b['requested_cell_count'];column_offset+=len(b['records']);vertex_offset+=len(b['piece_vertices_xy_m'])
     out['piece_cell_indices']=np.concatenate(ids);out['cell_to_column']=np.concatenate(columns)
     out['piece_vertex_offsets']=np.r_[np.concatenate(offsets),vertex_offset]
     out['body_data']={m:{k:np.concatenate([b['body_data'][m][k] for b in batches]) for k in first['body_data'][m]} for m in MEMBERS}
@@ -270,14 +274,110 @@ def _merge_batches(batches,bodies):
     out['body_projection_tables']=first['body_projection_tables'];_add_projection_tables(out,bodies)
     out.update(records=records,partial_records=partial,cell_statuses=statuses,
         matrices={m:sparse.hstack([b['matrices'][m] for b in batches],format='csc') for m in MEMBERS},
-        requested_cell_count=cell_offset,complete_cell_count=column_offset,partial_cell_count=cell_offset-column_offset,
+        requested_cell_count=cell_offset,complete_cell_count=sum(b['complete_cell_count'] for b in batches),
+        partial_cell_count=sum(b['partial_cell_count'] for b in batches),
         piece_count=sum(b['piece_count'] for b in batches))
+    for name in ('active_cell_count','accepted_partial_cell_count','rejected_partial_cell_count'):
+        if name in first:out[name]=sum(b[name] for b in batches)
+    out['partial_cell_renormalization_used']=any(b['partial_cell_renormalization_used'] for b in batches)
     return out
+
+
+def _patch_boundary_inputs(source,requested,enabled):
+    """解释显式物理边界输入，保持未知/未请求域和物理外域的区别。"""
+    import numpy as np
+    names=('partial_boundary_mask','physical_exterior_mask','physical_boundary_edges')
+    if not any(name in source for name in names):return None
+    if not enabled:
+        raise ValueError('显式物理边界输入须开启 allow_partial_cells')
+    if 'partial_boundary_mask' not in source or 'physical_boundary_edges' not in source:
+        raise ValueError('部分面元须同时声明候选掩码和实际FE边界边')
+    partial=np.asarray(source['partial_boundary_mask'])
+    exterior=np.asarray(source.get('physical_exterior_mask',np.zeros_like(requested)))
+    if any(a.dtype.kind!='b' or a.shape!=requested.shape for a in (partial,exterior)):
+        raise ValueError('边界候选及物理外域掩码须与原请求格同形状且为布尔值')
+    if np.any(partial&~requested) or np.any(exterior&requested):
+        raise ValueError('部分格候选须在原请求内，物理外域须在原请求外')
+    edges=source['physical_boundary_edges']
+    if not isinstance(edges,dict) or not edges or set(edges)-set(MEMBERS):
+        raise ValueError('物理边界边须按两轮成员声明原全局FE节点号')
+    return partial,exterior,edges
+
+
+def _verified_open_edges(body,declared):
+    """由真实工作面拓扑查询开边，并将声明绑定到原全局节点对。"""
+    import numpy as np
+    from shapely import linestrings
+    from shapely.strtree import STRtree
+    edges=np.concatenate([body.triangles[:,[a,b]] for a,b in ((0,1),(1,2),(2,0))])
+    edges,counts=np.unique(np.sort(edges,axis=1),axis=0,return_counts=True)
+    if np.any(counts>2):raise ValueError('实际FE工作面存在非流形边')
+    edges=edges[counts==1]
+    keys=[tuple(sorted(body.node_ids[edge])) for edge in edges]
+    stated=set()
+    for pair in declared:
+        if (not isinstance(pair,(list,tuple)) or len(pair)!=2 or pair[0]==pair[1] or
+                any(isinstance(node,bool) or not isinstance(node,Integral) or node<0 for node in pair)):
+            raise ValueError('物理边须由两个不同的非负全局节点号组成')
+        key=tuple(sorted(pair))
+        if key in stated:raise ValueError('物理边全局节点对不得重复')
+        stated.add(key)
+    if stated-set(keys):raise ValueError('声明的物理边不是当前实际FE工作面的拓扑开边')
+    return STRtree(linestrings(body.xy_nodes[edges])),np.asarray([key in stated for key in keys],dtype=bool)
+
+
+def _check_physical_boundaries(cells,arrays,bodies,boundary,exterior,grid):
+    """认证声明候选的裁切边。独立核验外域邻格没有该侧投影覆盖。"""
+    import numpy as np
+    from shapely import LineString,box,intersection,length,union_all
+    partial,_,edges=boundary
+    trees=[_verified_open_edges(body,edges.get(body.name,[])) for body in bodies]
+    partners={};unverified=[]
+    for cell,status in zip(cells,arrays['cell_statuses']):
+        j,i=cell['row'],cell['column']
+        if status['status']!='partial' or not partial[j,i]:continue
+        x0,y0,x1,y1=cell['bounds_xy_m']
+        tol=128*np.finfo(float).eps*max(abs(x0),abs(y0),abs(x1),abs(y1),x1-x0,y1-y0)
+        inside=box(x0+tol,y0+tol,x1-tol,y1-tol)
+        touched=[];unknown=False
+        for member,(tree,declared) in enumerate(trees):
+            indices=tree.query(inside,predicate='intersects')
+            cut=indices[length(intersection(tree.geometries[indices],inside))>tol]
+            if len(cut):
+                unknown|=not bool(declared[cut].all())
+                if declared[cut].all():touched.append(member)
+        if unknown or not touched:
+            cell['allow_partial']=False
+            unverified.append((j,i))
+        elif status['accepted_partial']:
+            partners[j,i]=touched
+    # 外域只用于标记直接邻格；必须与刚刚核验的裁切格相邻，且同一侧无重叠面积。
+    verified=np.zeros_like(exterior)
+    for j,i in zip(*np.nonzero(exterior)):
+        x=grid.origin_xy_m[0]+i*grid.spacing_x_m;y=grid.origin_xy_m[1]+j*grid.spacing_y_m
+        x0=x-grid.spacing_x_m/2;x1=x+grid.spacing_x_m/2;y0=y-grid.spacing_y_m/2;y1=y+grid.spacing_y_m/2
+        rectangle=box(x0,y0,x1,y1)
+        neighbors=(((j-1,i),((x0,y0),(x1,y0))),((j+1,i),((x0,y1),(x1,y1))),
+            ((j,i-1),((x0,y0),(x0,y1))),((j,i+1),((x1,y0),(x1,y1))))
+        for key,ends in neighbors:
+            shared=LineString(ends)
+            for m in partners.get(key,()):
+                body=bodies[m];indices=body.tree.query(rectangle,predicate='intersects')
+                polygons=body.polygons[indices]
+                covered=union_all(intersection(polygons,rectangle))
+                edge_covered=union_all(intersection(polygons,shared))
+                if covered.area<=2e-12*rectangle.area and edge_covered.length<=2e-12*shared.length:
+                    verified[j,i]=True;break
+            if verified[j,i]:break
+    return verified,unverified
 
 
 def _patch_geometry(source,frames,arrays,bodies):
     import numpy as np
     p=deepcopy(source);p['frames']=deepcopy(frames);grid=p['grid'];shape=grid.shape
+    # 这些属性属于当前位姿的计算结果，外迭代和外部调用均需重新核查。
+    p.pop('native_physical_exterior_mask',None)
+    p.pop('native_effective_cell_area_m2',None)
     p['source_valid_mask']=np.asarray(source.get('source_valid_mask',source['valid_mask']),dtype=bool).copy()
     for name in ('valid_mask','native_center_ray_valid_mask'):p[name]=np.zeros(shape,dtype=bool)
     p['native_partial_cell_mask']=p['source_valid_mask'].copy();p['corner_valid_mask']=np.zeros((shape[0]+1,shape[1]+1),dtype=bool)
@@ -287,13 +387,27 @@ def _patch_geometry(source,frames,arrays,bodies):
     for prefix in ('first','second'):
         p[prefix+'_points_world_m']=np.full(shape+(3,),np.nan);p[prefix+'_outward_normals_world']=np.full(shape+(3,),np.nan)
         p[prefix+'_corner_points_world_m']=np.full((shape[0]+1,shape[1]+1,3),np.nan)
+    if 'partial_boundary_mask' in p:
+        p['native_effective_cell_area_m2']=np.zeros(shape)
     p.update(geometry_source='FE_boundary',integration_method=METHOD,native_loaded_geometry_verified=False,
         native_gap_definition='当前phi下真实双FE交片平均；中心/四角为同一实际FE射线',native_operator_rebuilt_at_current_pose=True)
     if arrays is None:return p
     rows=np.asarray([h['row'] for h in arrays['records']],dtype=int);cols=np.asarray([h['column'] for h in arrays['records']],dtype=int)
     if not len(rows):return p
     xy=np.column_stack((grid.origin_xy_m[0]+cols*grid.spacing_x_m,grid.origin_xy_m[1]+rows*grid.spacing_y_m))
-    sampled={b.name:_ray_many(b,xy) for b in bodies};p['valid_mask'][rows,cols]=True;p['native_center_ray_valid_mask'][rows,cols]=True;p['native_partial_cell_mask'][rows,cols]=False
+    is_partial=np.asarray([h['coverage'].get('accepted_partial',False) for h in arrays['records']],dtype=bool)
+    if np.any(is_partial):
+        # 裁切格的名义中心可能在实体外，选用首个实际交片的内部质心作代表点。
+        request=[h['requested_cell_index'] for h,selected in zip(arrays['records'],is_partial) if selected]
+        pieces=np.searchsorted(arrays['piece_cell_indices'],request)
+        xy[is_partial]=arrays['piece_centroids_xy_m'][pieces]
+    sampled={b.name:_ray_many(b,xy) for b in bodies}
+    p['valid_mask'][rows,cols]=True
+    p['native_center_ray_valid_mask'][rows,cols]=~is_partial
+    p['native_partial_cell_mask'][rows,cols]=is_partial
+    if 'partial_boundary_mask' in p:
+        p['native_effective_cell_area_m2'][rows,cols]=[h['area_plane_m2'] for h in arrays['records']]
+        p['native_gap_definition']='完整格取名义中心，部分格取真实交片代表点；平均间隙按实际积分面积计算'
     p['gaps_m'][rows,cols]=[h['gap_m'] for h in arrays['records']]
     normal=np.asarray(p['plane_outward_normal_world']);basis=np.asarray(p['plane_tangent_rows'])
     for body,prefix,sign in zip(bodies,('first','second'),(1.,-1.)):
@@ -305,7 +419,8 @@ def _patch_geometry(source,frames,arrays,bodies):
         p[m+'_normal_moment_arms_m'][rows,cols]=[average[h['requested_cell_index']] for h in arrays['records']]
     p['surface_slopes'][rows,cols]=np.maximum.reduce([np.linalg.norm(d['normal_world']@basis.T,axis=1)/np.abs(d['normal_cosine']) for d in sampled.values()])
     p['opposing_normal_angles_rad'][rows,cols]=np.arccos(np.clip(-np.einsum('ij,ij->i',sampled['pinion']['normal_world'],sampled['wheel']['normal_world']),-1,1))
-    for j,i in zip(rows,cols):p['corner_valid_mask'][j,i]=p['corner_valid_mask'][j,i+1]=p['corner_valid_mask'][j+1,i]=p['corner_valid_mask'][j+1,i+1]=True
+    for j,i in zip(rows[~is_partial],cols[~is_partial]):
+        p['corner_valid_mask'][j,i]=p['corner_valid_mask'][j,i+1]=p['corner_valid_mask'][j+1,i]=p['corner_valid_mask'][j+1,i+1]=True
     jj,ii=np.nonzero(p['corner_valid_mask']);qxy=np.column_stack((grid.origin_xy_m[0]+(ii-.5)*grid.spacing_x_m,grid.origin_xy_m[1]+(jj-.5)*grid.spacing_y_m))
     for body,prefix in zip(bodies,('first','second')):p[prefix+'_corner_points_world_m'][jj,ii]=_ray_many(body,qxy)['mapped_world_m']
     return p
@@ -323,6 +438,7 @@ def build_native_operator_at_pose(base_system,compact,frames,reference_follower_
     if not np.allclose(frames.get('translation_m',[0,0,0]),0,rtol=0,atol=1e-16):raise ValueError('请用各体translation_world_m明确平移，不能使用歧义的整体translation_m')
     geometry={k:deepcopy(v) for k,v in base_system['geometry'].items() if k!='patches'};geometry['patches']=[]
     geometry.update(reference_follower_angle_rad=float(reference_follower_angle_rad),geometry_source='FE_boundary',integration_method=METHOD,native_operator_rebuilt_at_current_pose=True)
+    allow_partial=geometry.get('allow_partial_cells',False)
     frames=deepcopy(frames);frames['native_reference_follower_angle_rad']=float(reference_follower_angle_rad)
     patch_arrays=[];matrices={m:[] for m in MEMBERS};started=time.perf_counter()
     options=dict(minimum_normal_cosine=1e-6,overlap_relative_tolerance=256*np.finfo(float).eps,barycentric_tolerance=5e-11)
@@ -332,26 +448,50 @@ def build_native_operator_at_pose(base_system,compact,frames,reference_follower_
         if isinstance(k,bool) or not isinstance(k,Integral) or k in seen:raise ValueError('patch物理齿偏移须为唯一整数')
         seen.add(k)
         if mask.shape!=grid.shape or mask.dtype.kind!='b':raise ValueError('源请求mask须为与grid同布局的布尔数组')
+        boundary=_patch_boundary_inputs(source,mask,allow_partial)
         if any(k not in compact[m] or compact[m][k].get('name')!=m for m in MEMBERS):raise ValueError('实际facet物理齿偏移或体名称与patch不符')
         for j,i in zip(*np.nonzero(mask)):
-            x=grid.origin_xy_m[0]+i*grid.spacing_x_m;y=grid.origin_xy_m[1]+j*grid.spacing_y_m
-            cells.append(dict(tooth_offset=k,row=int(j),column=int(i),bounds_xy_m=[x-grid.spacing_x_m/2,y-grid.spacing_y_m/2,x+grid.spacing_x_m/2,y+grid.spacing_y_m/2]))
+            ox,oy=grid.origin_xy_m;dx,dy=grid.spacing_x_m,grid.spacing_y_m
+            if boundary is None:
+                x=ox+i*dx;y=oy+j*dy
+                bounds=[x-dx/2,y-dy/2,x+dx/2,y+dy/2]
+            else:
+                # 用共享格线的同一公式，确保跨积分批次的相邻支承不重叠。
+                bounds=[ox+(i-.5)*dx,oy+(j-.5)*dy,ox+(i+.5)*dx,oy+(j+.5)*dy]
+            cell=dict(tooth_offset=k,row=int(j),column=int(i),bounds_xy_m=bounds)
+            if boundary is not None:cell['allow_partial']=bool(boundary[0][j,i])
+            cells.append(cell)
         if not cells:
             patch_arrays.append(None);geometry['patches'].append(_patch_geometry(source,frames,None,[]))
             for m in MEMBERS:matrices[m].append(sparse.csc_matrix((3*compact[m][k]['total_node_count'],0)))
             continue
         plane=_validated_plane((source['plane_origin_world_m'],source['plane_tangent_rows'],source['plane_outward_normal_world']))
         bodies=[ArrayProjectedFacetBody(_body_at_frames(compact[m][k],frames,m),plane,**options) for m in MEMBERS]
-        integrator=ArrayProjectedFEIntegrator.from_verified_bodies(bodies);batches=[]
-        for start in range(0,len(cells),batch_cells):batches.append(integrator.build_cells(cells[start:start+batch_cells]))
-        arrays=_merge_batches(batches,bodies);patch_arrays.append(arrays)
-        geometry['patches'].append(_patch_geometry(source,frames,arrays,bodies))
+        integrator=ArrayProjectedFEIntegrator.from_verified_bodies(bodies)
+        def integrate():
+            return _merge_batches([integrator.build_cells(cells[start:start+batch_cells],allow_partial_cells=boundary is not None)
+                for start in range(0,len(cells),batch_cells)],bodies)
+        arrays=integrate()
+        exterior=None
+        if boundary is not None:
+            exterior,unverified=_check_physical_boundaries(cells,arrays,bodies,boundary,boundary[1],grid)
+            if unverified:
+                # 保留原请求与缺失几何。撤回未经证实的裁切列，覆盖检查将阻止求解。
+                arrays=integrate()
+        patch_arrays.append(arrays)
+        patch=_patch_geometry(source,frames,arrays,bodies)
+        if exterior is not None:patch['native_physical_exterior_mask']=exterior
+        geometry['patches'].append(patch)
         for m in MEMBERS:matrices[m].append(arrays['matrices'][m])
         if progress:progress(dict(stage='native_outer_operator_patch_built',tooth_offset=k,requested_cells=len(cells),complete_cells=arrays['complete_cell_count'],partial_cells=arrays['partial_cell_count'],pieces=arrays['piece_count']))
     if not seen:raise ValueError('至少需要一个实际接触patch')
-    requests=[{key:p[key] for key in ('tooth_offset','grid','source_valid_mask','plane_origin_world_m','plane_tangent_rows','plane_outward_normal_world')} for p in geometry['patches']]
-    input_fp=fingerprint(_input_identity(dict(compact=compact,requested_patches=requests,frames=frames,
-        driving_angle_rad=geometry['driving_angle_rad'],reference_follower_angle_rad=reference_follower_angle_rad)))
+    request_keys=('tooth_offset','grid','source_valid_mask','plane_origin_world_m','plane_tangent_rows','plane_outward_normal_world',
+        'partial_boundary_mask','physical_exterior_mask','physical_boundary_edges')
+    requests=[{key:p[key] for key in request_keys if key in p} for p in geometry['patches']]
+    inputs=dict(compact=compact,requested_patches=requests,frames=frames,
+        driving_angle_rad=geometry['driving_angle_rad'],reference_follower_angle_rad=reference_follower_angle_rad)
+    if allow_partial:inputs['allow_partial_cells']=True
+    input_fp=fingerprint(_input_identity(inputs))
     geometry['operator_input_fingerprint']=input_fp;records=TypedRecords(patch_arrays)
     result=dict(records=records,matrices={m:sparse.hstack(matrices[m],format='csc') for m in MEMBERS},geometry=geometry,frames=frames,
         typed_patch_arrays=patch_arrays,geometry_source='FE_boundary',integration_method=METHOD,
@@ -402,7 +542,7 @@ def check_native_operator_pose(system,compact,displacements_local_m,theta_rad,re
         if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<=0:raise ValueError('平均误差及穿入门限须为正有限米值')
     if 'typed_patch_arrays' not in system:raise ValueError('原生pose审核需要原typed交片数据，不能以中心采样代替')
     remaining=np.asarray(reference_remaining_gaps_m,dtype=float)
-    if remaining.shape!=(len(system['records']),) or not np.isfinite(remaining).all():raise ValueError('原QP剩余gap须对应全部完整原cell')
+    if remaining.shape!=(len(system['records']),) or not np.isfinite(remaining).all():raise ValueError('原QP剩余间隙须对应全部实际积分列')
     if set(displacements_local_m)!=set(MEMBERS):raise ValueError('位移须提供pinion/wheel原全局节点数组')
     u={}
     for m,w in system['matrices'].items():
@@ -410,9 +550,10 @@ def check_native_operator_pose(system,compact,displacements_local_m,theta_rad,re
         if value.size!=w.shape[0] or not np.isfinite(value).all():raise ValueError('位移须与真实全局FE节点布局一致')
         u[m]=value.reshape(-1,3)
     loaded_frames=advance_native_follower_frame(system['frames'],theta_rad);started=time.perf_counter()
-    rows=[];oldmin=math.inf;newmin=math.inf;old_error=0.;new_error=0.;q_W_error=0.;old_vertices=0;new_vertices=0;partial=0;cursor=0;patches=[]
+    rows=[];oldmin=math.inf;newmin=math.inf;old_error=0.;new_error=0.;q_W_error=0.;old_vertices=0;new_vertices=0;partial=0;rejected=0;cursor=0;patches=[]
     try:
         initial_partial=sum(a['partial_cell_count'] for a in system['typed_patch_arrays'] if a is not None)
+        initial_rejected=sum(len(a['partial_records']) for a in system['typed_patch_arrays'] if a is not None)
         for a in system['typed_patch_arrays']:
             if a is None:continue
             checked=evaluate_array_piece_vertices(a,u,theta_rad);qopening=np.zeros(a['piece_count'])
@@ -429,14 +570,19 @@ def check_native_operator_pose(system,compact,displacements_local_m,theta_rad,re
                 rows.append(dict(tooth_offset=key[0],row=key[1],column=key[2],original_record_index=cursor,
                     old_mean_remaining_m=float(mean),old_minimum_piece_vertex_gap_m=item['minimum_remaining_gap_m'],reference_remaining_gap_m=float(remaining[cursor])))
                 cursor+=1
-        if cursor!=len(system['records']):raise ValueError('未核全部原完整候选cell')
+        if cursor!=len(system['records']):raise ValueError('未核全部原实际积分列')
         compact={m:({0:compact[m]} if 'nodes_m' in compact[m] else compact[m]) for m in MEMBERS}
         loaded=build_native_operator_at_pose(system,compact,loaded_frames,
             system['geometry']['reference_follower_angle_rad']+theta_rad,batch_cells=batch_cells,progress=progress)
         lookup={(r['tooth_offset'],r['row'],r['column']):r for r in rows}
-        for patch,a in zip(loaded['geometry']['patches'],loaded['typed_patch_arrays']):
+        lost_exterior=0
+        for source_patch,patch,a in zip(system['geometry']['patches'],loaded['geometry']['patches'],loaded['typed_patch_arrays']):
+            if 'native_physical_exterior_mask' in source_patch:
+                old_exterior=source_patch['native_physical_exterior_mask']
+                new_exterior=patch.get('native_physical_exterior_mask',False)
+                lost_exterior+=int(np.count_nonzero(old_exterior&~np.asarray(new_exterior,dtype=bool)))
             if a is None:continue
-            partial+=a['partial_cell_count'];checked=evaluate_array_piece_vertices(a,u,0.)
+            partial+=a['partial_cell_count'];rejected+=len(a['partial_records']);checked=evaluate_array_piece_vertices(a,u,0.)
             for record in a['partial_records']:
                 key=(record['tooth_offset'],record['row'],record['column'])
                 if key in lookup:lookup[key].update(loaded_complete=False,loaded_missing_area_m2=record['coverage']['missing_area_plane_m2'])
@@ -445,19 +591,25 @@ def check_native_operator_pose(system,compact,displacements_local_m,theta_rad,re
                 if key not in lookup:continue
                 row=lookup[key];error=abs(item['mean_remaining_gap_m']-row['reference_remaining_gap_m']);new_error=max(new_error,error)
                 newmin=min(newmin,item['minimum_remaining_gap_m']);new_vertices+=item['checked_piece_vertices']
-                row.update(loaded_complete=True,loaded_mean_gap_m=item['mean_remaining_gap_m'],loaded_vs_old_predicted_mean_error_m=error,
+                clipped=bool(record['coverage'].get('accepted_partial',False))
+                row.update(loaded_complete=not clipped,loaded_mean_gap_m=item['mean_remaining_gap_m'],loaded_vs_old_predicted_mean_error_m=error,
                     loaded_minimum_piece_vertex_gap_m=item['minimum_remaining_gap_m'])
+                if clipped:row['loaded_verified_partial']=True
             patches.append(dict(tooth_offset=patch['tooth_offset'],original_native_cells=int(np.asarray(patch['source_valid_mask']).sum()),
                 loaded_complete_cells=a['complete_cell_count'],loaded_partial_cells=a['partial_cell_count']))
-        old_ok=bool(initial_partial==0 and math.isfinite(oldmin) and oldmin>=-maximum_penetration_m and old_error<=mean_tolerance_m and q_W_error<=mean_tolerance_m)
-        new_ok=bool(partial==0 and math.isfinite(newmin) and newmin>=-maximum_penetration_m and new_error<=mean_tolerance_m and all(r.get('loaded_complete') for r in rows))
-        return dict(completed=True,passed=old_ok and new_ok,initial_piece_vertex_check=dict(passed=old_ok,minimum_remaining_gap_m=None if not math.isfinite(oldmin) else oldmin,
+        old_ok=bool(initial_rejected==0 and math.isfinite(oldmin) and oldmin>=-maximum_penetration_m and old_error<=mean_tolerance_m and q_W_error<=mean_tolerance_m)
+        new_ok=bool(rejected==0 and lost_exterior==0 and math.isfinite(newmin) and newmin>=-maximum_penetration_m and new_error<=mean_tolerance_m and
+            all(r.get('loaded_complete') or r.get('loaded_verified_partial') for r in rows))
+        evidence=dict(completed=True,passed=old_ok and new_ok,initial_piece_vertex_check=dict(passed=old_ok,minimum_remaining_gap_m=None if not math.isfinite(oldmin) else oldmin,
             maximum_mean_vs_QP_error_m=old_error,checked_vertices=old_vertices,maximum_original_q_mean_vs_W_mean_error_m=q_W_error,partial_cells=initial_partial),
             loaded_FE_phi_geometry_check=dict(passed=new_ok,minimum_remaining_gap_m=None if not math.isfinite(newmin) else newmin,
                 maximum_cell_mean_error_m=new_error,partial_cells=partial,checked_vertices=new_vertices,finite_phi_geometry_rebuilt=True,deformed_large_sliding_geometry_used=False),
             delta_theta_rad=theta_rad,loaded_whole_body_frames=loaded_frames,cell_checks=rows,patch_checks=patches,
             tolerances=dict(mean_error_m=mean_tolerance_m,penetration_m=maximum_penetration_m),whole_flank_nonpenetration_certified=False,
             source_NURBS_gap_reused=False,implementation_revision='native_FE_typed_operator',seconds=time.perf_counter()-started)
+        if system['geometry'].get('allow_partial_cells'):
+            evidence['loaded_FE_phi_geometry_check']['lost_verified_physical_exterior_cells']=lost_exterior
+        return evidence
     except Exception as error:
         return dict(completed=False,passed=False,failure=dict(type=type(error).__name__,message=str(error)),cell_checks=rows,patch_checks=patches,
             original_candidate_retained=True,implementation_revision='native_FE_typed_operator',seconds=time.perf_counter()-started)
@@ -546,7 +698,7 @@ def load_native_operator(directory):
     offset=0
     for patch,a in zip(geometry['patches'],patch_arrays):
         if fingerprint(patch['frames'])!=fingerprint(manifest['whole_body_R0_frames']):raise ValueError('当前patch未使用同一整体R0姿态')
-        count=0 if a is None else a['complete_cell_count']
+        count=0 if a is None else len(a['records'])
         if a is not None:a['matrices']={m:w[:,offset:offset+count] for m,w in matrices.items()}
         offset+=count
     if offset!=len(records) or any(w.shape[1]!=len(records) for w in matrices.values()):raise ValueError('当前operator交片与W列数不符')

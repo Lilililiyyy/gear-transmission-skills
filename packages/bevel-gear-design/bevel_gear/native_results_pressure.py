@@ -83,6 +83,8 @@ def audit_native_phase_domain(audited,*,meshes,context,output_directory,static_g
     if context.target is None:raise ValueError('实际变形材料域需要完整目标三角网及覆盖身份，不能以最近面片替代')
     if not 0<=base_depth<=material_depth<=6 or maximum_regions<10000:raise ValueError('域审核深度/区域预算非法')
     source,result,proof=_audited(audited);folder=Path(output_directory).resolve()
+    if any('integration_area_plane_m2' in field for field in result['fields']):
+        raise ValueError('完整齿面覆盖审核目前使用完整矩形候选域，部分面元请使用原交片积分审核')
     if folder.exists():raise FileExistsError('不覆盖已有材料域证据')
     from .native_results_identity import verify_native_model_identity,validate_material_projection_frames
     model_identity=verify_native_model_identity(source,meshes=meshes,context=context,mesh_files=mesh_files,cad_files=cad_files)

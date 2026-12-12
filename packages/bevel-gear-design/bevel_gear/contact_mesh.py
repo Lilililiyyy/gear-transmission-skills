@@ -106,7 +106,7 @@ def select_straight_flank_facets(mesh, surface, *, flank="right", tooth_index=0,
                                  matching_tolerance_m=3e-6) -> dict:
     """在实际FE节点上逐顶点匹配解析方位角，选有效球面渐开线侧面。
 
-    不调用旧球面端界profile_bounds裁切FE节点；实体CAD的轴向端界由FE网格
+    不调用旧球面端界profile_bounds裁切FE节点。实体 CAD 的背锥或平端边界由 FE 网格
     本身保留。只要求基锥以上、正齿厚的解析侧面方位匹配。
     tooth_index=None选择完整周期中的全部齿，单个三角面三顶点必须归属于同一齿。
     """

@@ -96,6 +96,11 @@ def native_result_identity(result):
             if not isinstance(meshes, dict) or set(meshes) != {'pinion', 'wheel'}:
                 raise ValueError('原生FE结果须绑定两体actual_native_mesh_sha256')
             for digest in meshes.values(): _sha_identity(digest, 'actual_native_mesh_sha256')
+        geometry = result['geometry']
+        if 'allow_partial_cells' in geometry:
+            if geometry['allow_partial_cells'] is not True or not production:
+                raise ValueError('原生部分格结果必须由显式开启的新位姿算子提供独立输入指纹')
+            value['partial_cell_geometry_fingerprint'] = native_geometry_definition_fingerprint(geometry)
     return value
 
 
@@ -104,10 +109,16 @@ def native_geometry_definition_fingerprint(geometry):
     from .pressure_background import _digest
     names=('tooth_offset','grid','valid_mask','frames','plane_origin_world_m','plane_tangent_rows',
         'plane_outward_normal_world','gaps_m','first_points_world_m','second_points_world_m',
-        'first_corner_points_world_m','second_corner_points_world_m','corner_valid_mask','native_partial_cell_mask')
-    return _digest(dict(geometry_source=geometry.get('geometry_source'),integration_method=geometry.get('integration_method'),
+        'first_corner_points_world_m','second_corner_points_world_m','corner_valid_mask','native_partial_cell_mask',
+        'source_valid_mask','partial_boundary_mask','physical_boundary_edges','physical_exterior_mask',
+        'native_physical_exterior_mask','native_effective_cell_area_m2')
+    payload=dict(geometry_source=geometry.get('geometry_source'),integration_method=geometry.get('integration_method'),
         reference={key:geometry.get(key) for key in ('driving_angle_rad','pinion_torque_nm','pinion_to_wheel_ratio','reference_follower_angle_rad')},
-        patches=[{key:p[key] for key in names if key in p} for p in geometry.get('patches',[])]))
+        patches=[{key:p[key] for key in names if key in p and
+            (key!='source_valid_mask' or geometry.get('allow_partial_cells') is True)} for p in geometry.get('patches',[])])
+    if 'allow_partial_cells' in geometry:
+        payload['allow_partial_cells'] = geometry['allow_partial_cells']
+    return _digest(payload)
 
 
 def _polygon_geometry(vertices):
@@ -156,6 +167,152 @@ def _body_boundary_keys(mesh):
     return nodes, np.sort(packed(triangles)), packed
 
 
+def _boundary_projection_for_audit(arrays, declarations, bodies, world_nodes, origin, basis):
+    """从全局网格重建声明工作面的投影及其真实开边，拒绝任意截断线。"""
+    import numpy as np
+    import shapely
+    from shapely.strtree import STRtree
+    members = ('pinion', 'wheel')
+    if not isinstance(declarations, dict) or set(declarations).difference(members):
+        raise ValueError('原生部分格须明确声明两体物理边界的全局节点对')
+    projections, member_boundaries, undeclared_boundaries = {}, {}, {}
+    for member in members:
+        table = arrays['body_projection_tables'][member]
+        ids = np.asarray(table['global_node_ids'])
+        local_triangles = np.asarray(table['local_triangles'])
+        nodes, boundary, packed = bodies[member]
+        if (ids.ndim != 1 or ids.dtype.kind not in 'iu' or not len(ids) or ids.min() < 0 or
+                ids.max() >= len(nodes) or len(np.unique(ids)) != len(ids) or
+                local_triangles.ndim != 2 or local_triangles.shape[1] != 3 or not len(local_triangles) or
+                local_triangles.dtype.kind not in 'iu' or local_triangles.min() < 0 or local_triangles.max() >= len(ids)):
+            raise ValueError('部分格独立审核需要完整工作面的真实全局节点和三角拓扑')
+        triangles = ids[local_triangles]
+        codes = packed(triangles)
+        found = np.searchsorted(boundary, codes)
+        if np.any(found >= len(boundary)) or np.any(boundary[found] != codes) or len(np.unique(codes)) != len(codes):
+            raise ValueError('部分格投影图包含重复或非实际网格边界三角')
+        projected = (world_nodes[member][ids]-origin)@basis.T
+        polygons = shapely.polygons(projected[local_triangles])
+        if np.any(~shapely.is_valid(polygons)) or np.any(shapely.area(polygons) <= 0.):
+            raise ValueError('部分格投影图包含退化三角')
+        projections[member] = (polygons, STRtree(polygons))
+        candidates = declarations.get(member, [])
+        edges = np.asarray(candidates)
+        if edges.size and (edges.ndim != 2 or edges.shape[1] != 2 or edges.dtype.kind not in 'iu'):
+            raise ValueError('物理边界声明须为原全局网格整数节点对')
+        facet_edges = np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
+        unique_edges, counts = np.unique(np.sort(facet_edges, axis=1), axis=0, return_counts=True)
+        if np.any(counts > 2):
+            raise ValueError('部分格真实工作面包含非流形边')
+        open_edges = set(map(tuple, unique_edges[counts == 1]))
+        wanted = {tuple(sorted(map(int, edge))) for edge in edges}
+        if len(wanted) != len(edges) or not wanted <= open_edges:
+            raise ValueError('物理边界声明包含重复边或非真实工作面开边')
+        if wanted:
+            line_segments = (world_nodes[member][edges]-origin)@basis.T
+            member_boundaries[member] = STRtree(shapely.linestrings(line_segments))
+        unmarked = np.asarray(sorted(open_edges-wanted), dtype=int).reshape(-1, 2)
+        unmarked_segments = (world_nodes[member][unmarked]-origin)@basis.T
+        undeclared_boundaries[member] = STRtree(shapely.linestrings(unmarked_segments))
+    if not member_boundaries:
+        raise ValueError('原生部分格缺少已声明的实际工作面开边')
+    return projections, member_boundaries, undeclared_boundaries
+
+
+def _independent_member_coverage(domain, projection):
+    """从一侧实际投影三角覆盖裁切指定压力格或共享边。"""
+    import shapely
+    polygons, index = projection
+    candidates = index.query(domain, predicate='intersects')
+    return shapely.union_all(shapely.intersection(polygons[candidates], domain))
+
+
+def _independent_common_coverage(cell, projections):
+    """用原节点重建逐三角交片后再合并，避免先并面再裁切改变狭小交片的舍入。"""
+    import shapely
+    pinion, pinion_tree = projections['pinion']
+    wheel, wheel_tree = projections['wheel']
+    clipped = shapely.intersection(cell, pinion[pinion_tree.query(cell, predicate='intersects')])
+    clipped = clipped[shapely.area(clipped)>0.]
+    piece, facet = wheel_tree.query(clipped, predicate='intersects')
+    parts = shapely.get_parts(shapely.intersection(clipped[piece], wheel[facet]))
+    return shapely.union_all(parts[shapely.area(parts)>0.])
+
+
+def _segment_tube_intervals(a, b, direction, start, end, tolerance):
+    """求目标线段落在有限已声明边距离带内的弧长区间。"""
+    def dot(x, y):
+        return x[0]*y[0]+x[1]*y[1]
+
+    def cross(x, y):
+        return x[0]*y[1]-x[1]*y[0]
+
+    def band(value, slope, low, high):
+        if slope == 0.:
+            return (-math.inf, math.inf) if low <= value <= high else (math.inf, -math.inf)
+        return sorted(((low-value)/slope, (high-value)/slope))
+
+    edge = (b[0]-a[0], b[1]-a[1])
+    length = math.hypot(*edge)
+    local = (start[0]-a[0], start[1]-a[1])
+    if length:
+        unit = (edge[0]/length, edge[1]/length)
+        lo, hi = band(dot(local, unit), dot(direction, unit), 0., length)
+        left, right = band(cross(unit, local), cross(unit, direction), -tolerance, tolerance)
+        yield max(lo, left, 0.), min(hi, right, end)
+    # 整个距离带是有限矩形带和两个端点圆盘的并集。
+    for point in (a, b):
+        delta = (point[0]-start[0], point[1]-start[1])
+        normal = abs(cross(direction, delta))
+        if normal <= tolerance:
+            half = math.sqrt((tolerance-normal)*(tolerance+normal))
+            centre = dot(direction, delta)
+            yield max(0., centre-half), min(end, centre+half)
+
+
+def _merged_interval_length(intervals):
+    """用互不重叠区间的长度复核边界连续覆盖。"""
+    total = 0.; right = 0.
+    for lo, hi in sorted(intervals):
+        if hi > max(lo, right):
+            total += hi-max(lo, right)
+            right = hi
+    return total
+
+
+def _certified_cut_line_lengths(interior_boundary, member_boundaries, tolerance):
+    """按已声明真实开边计算未支持长度及各侧支持长度，避免极薄 GEOS 缓冲退化。"""
+    from shapely import box
+    uncovered = []; member_lengths = {member: [] for member in member_boundaries}
+    def lines(geometry):
+        if geometry.geom_type in ('LineString', 'LinearRing'):
+            yield geometry
+        elif hasattr(geometry, 'geoms'):
+            for part in geometry.geoms:
+                yield from lines(part)
+
+    for line in lines(interior_boundary):
+        coordinates = list(line.coords)
+        for start, end in zip(coordinates, coordinates[1:]):
+            delta = (end[0]-start[0], end[1]-start[1])
+            length = math.hypot(*delta)
+            if length == 0.:
+                continue
+            direction = (delta[0]/length, delta[1]/length)
+            nearby = box(min(start[0], end[0])-tolerance, min(start[1], end[1])-tolerance,
+                         max(start[0], end[0])+tolerance, max(start[1], end[1])+tolerance)
+            supported = []
+            for member, tree in member_boundaries.items():
+                intervals = []
+                for edge in tree.geometries[tree.query(nearby)]:
+                    a, b = edge.coords
+                    intervals.extend(_segment_tube_intervals(a, b, direction, start, length, tolerance))
+                supported.extend(intervals)
+                member_lengths[member].append(_merged_interval_length(intervals))
+            uncovered.append(max(0., length-_merged_interval_length(supported)))
+    return math.fsum(uncovered), {member: math.fsum(lengths) for member, lengths in member_lengths.items()}
+
+
 def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tolerance_m=2e-10,
         coverage_relative_tolerance=2e-12, barycentric_tolerance=5e-11,
         include_recomputed_values=False, progress=None):
@@ -163,7 +320,8 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
 
     records可以是按批懒加载Sequence。每次仅保留一个cell及其GEOS交片，
     不把全部quadrature展开成巨型JSON。源Rk只允许作为后处理身份保留，
-    机械映射只读patch.frames中的整体R0。返回(g0,物理格keys,几何证据)。
+    机械映射只读patch.frames中的整体R0。声明部分格用实际共同覆盖面积
+    作压力自由度的分母。返回(g0,物理格keys,几何证据)。
     """
     from .pressure_background import _digest, _canonical
     from .distributed_pressure_domain import numeric_array_identity
@@ -184,7 +342,7 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
             raise ValueError('生产原生system/geometry的operator_input_fingerprint不同')
     try:
         import numpy as np
-        from shapely.geometry import Polygon, box
+        from shapely.geometry import LineString, Polygon, box, shape as geometry_from_geojson
         from shapely.ops import unary_union
     except ImportError as error:
         raise ImportError('真实原生FE分片审核需要可选NumPy/GEOS依赖') from error
@@ -214,6 +372,9 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
             raise ValueError('生产原生结果与实际读取的完整节点/四面体/边界数字身份不同')
     patches = {p['tooth_offset']: p for p in geometry.get('patches', [])}
     if not patches:raise ValueError('原生几何缺少真实物理齿patch')
+    allow_partial = geometry.get('allow_partial_cells', False)
+    if not isinstance(allow_partial, bool):
+        raise ValueError('部分格审核开关须为布尔值')
     matrices = system.get('matrices')
     if matrices is not None:
         if set(matrices) != set(members):raise ValueError('原生W须完整提供两体')
@@ -231,6 +392,7 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
     maximum = dict(height_m=0., gap_m=0., shape_weight=0., ray_shape_closure_m=0.,
         coefficient=0., lever_m=0., W_column_relative_error=0., coverage_relative=0.)
     mechanical_frames = {}; world_nodes = {}; boundary_cache = {}; per_patch = {}
+    boundary_masks, effective_areas, exterior_masks, projection_cache = {}, {}, {}, {}
     for k, patch in patches.items():
         if patch.get('geometry_source') != NATIVE_GEOMETRY_SOURCE or patch.get('integration_method') != method:
             raise ValueError('原生patch必须与系统的几何/积分协议一致')
@@ -248,17 +410,69 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
             else:
                 mechanical_frames[m] = (rotation, translation)
                 world_nodes[m] = bodies[m][0]@rotation.T+translation
+        if not allow_partial:
+            continue
+        valid = np.asarray(patch['valid_mask'])
+        requested = np.asarray(patch['source_valid_mask'])
+        declared = np.asarray(patch.get('partial_boundary_mask', np.zeros_like(requested)))
+        exterior = np.asarray(patch.get('physical_exterior_mask', np.zeros_like(requested)))
+        verified_exterior = np.asarray(patch.get('native_physical_exterior_mask', np.zeros_like(requested)))
+        for mask in (requested, declared, exterior, verified_exterior):
+            if mask.dtype.kind != 'b' or mask.shape != valid.shape:
+                raise ValueError('部分格审核掩码须与原压力格布局一致且为布尔值')
+        if valid.dtype.kind != 'b' or not np.array_equal(valid, requested):
+            raise ValueError('原生部分格审核不能缩小原请求格或接纳未请求格')
+        if np.any(declared & ~requested) or np.any(exterior & requested) or np.any(verified_exterior & ~exterior):
+            raise ValueError('部分格与已验证外格必须来自各自的原始边界声明')
+        if 'native_effective_cell_area_m2' in patch:
+            areas = np.asarray(patch['native_effective_cell_area_m2'], dtype=float)
+        elif np.any(valid & declared):
+            raise ValueError('有边界裁切声明的原生压力格缺少有效面积阵列')
+        else:
+            grid = patch['grid'].as_dict() if hasattr(patch['grid'], 'as_dict') else patch['grid']
+            areas = np.where(valid, float(grid['spacing_x_m'])*float(grid['spacing_y_m']), 0.)
+        if (areas.shape != valid.shape or not np.isfinite(areas[valid]).all() or np.any(areas[valid] <= 0.)):
+            raise ValueError('部分格审核须保留与压力格同布局的正有效投影面积')
+        boundary_masks[k] = declared
+        effective_areas[k] = areas
+        exterior_masks[k] = verified_exterior
+    typed_patches = system.get('typed_patch_arrays')
+    arrays_by_patch = {} if typed_patches is None else dict(zip(patches, typed_patches))
+    accepted_partials = {}
+    recomputed_areas = []
     for column, record in enumerate(records):
         key = (record['tooth_offset'], record['row'], record['column'])
         if key != expected[column]:raise ValueError('原生records物理k/j/i与mask/W列顺序不一致')
         keys.append(key);patch = patches[key[0]]
         grid = patch['grid'].as_dict() if hasattr(patch['grid'], 'as_dict') else patch['grid']
         dx, dy = float(grid['spacing_x_m']), float(grid['spacing_y_m'])
-        centre = np.asarray(grid['origin_xy_m'])+np.asarray([key[2]*dx, key[1]*dy])
-        cell = box(centre[0]-dx/2, centre[1]-dy/2, centre[0]+dx/2, centre[1]+dy/2)
-        area = dx*dy
-        if not math.isclose(float(record['area_plane_m2']), area, rel_tol=coverage_relative_tolerance, abs_tol=1e-24):
+        ox, oy = grid['origin_xy_m'];j,i = key[1:]
+        if allow_partial and 'partial_boundary_mask' in patch:
+            # 裁切网格按共享格线定义矩形；改写为中心±半步会因舍入移格线，放大极薄裁片的相对误差。
+            cell = box(ox+(i-.5)*dx, oy+(j-.5)*dy, ox+(i+.5)*dx, oy+(j+.5)*dy)
+        else:
+            x, y = ox+i*dx, oy+j*dy
+            cell = box(x-dx/2, y-dy/2, x+dx/2, y+dy/2)
+        nominal_area = dx*dy
+        area = _finite_scalar(record['area_plane_m2'], '原生格有效投影面积')
+        coverage = record.get('coverage', {})
+        partial = coverage.get('status') == 'partial'
+        if partial:
+            if (not allow_partial or not boundary_masks[key[0]][key[1], key[2]] or
+                    coverage.get('allow_partial') is not True or coverage.get('accepted_partial') is not True):
+                raise ValueError('原生部分格必须有显式允许与真实物理边界声明')
+            if (not 0. < area < nominal_area or
+                    not math.isclose(_finite_scalar(record['nominal_area_plane_m2'], '原矩形格面积'),
+                    nominal_area, rel_tol=coverage_relative_tolerance, abs_tol=1e-24)):
+                raise ValueError('原生部分格的有效面积或名义面积不符')
+        elif not math.isclose(area, nominal_area, rel_tol=coverage_relative_tolerance, abs_tol=1e-24):
             raise ValueError('原生cell面积与原矩形格不一致')
+        else:
+            # 完整格沿用原dx·dy而非重新取整条记录的数值。
+            area = nominal_area
+        if allow_partial and not math.isclose(area, float(effective_areas[key[0]][key[1], key[2]]),
+                rel_tol=coverage_relative_tolerance, abs_tol=1e-24):
+            raise ValueError('原生有效格面积与归档压力格不一致')
         origin = _finite_vector(patch['plane_origin_world_m'],(3,),'投影原点'); basis = _finite_vector(patch['plane_tangent_rows'],(2,3),'投影切基')
         normal = _finite_vector(patch['plane_outward_normal_world'],(3,),'投影法向')
         if (origin.shape != (3,) or basis.shape != (2, 3) or normal.shape != (3,) or
@@ -271,11 +485,11 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
             vertices, piece_area, xy = _polygon_geometry(sample['piece_vertices_xy_m'])
             polygon = Polygon(vertices)
             if not polygon.is_valid or polygon.interiors:raise ValueError('原生交片必须是有效无孔有限多边形')
-            if abs(piece_area-polygon.area) > coverage_relative_tolerance*area:
+            if abs(piece_area-polygon.area) > coverage_relative_tolerance*nominal_area:
                 raise ValueError('原生交片鞋带面积与真实有限多边形不一致')
             if (not math.isclose(piece_area, float(sample['piece_area_plane_m2']), rel_tol=coverage_relative_tolerance, abs_tol=1e-24) or
                     not math.isclose(float(sample['integration_weight']), piece_area/area, rel_tol=coverage_relative_tolerance, abs_tol=1e-16)):
-                raise ValueError('原生交片面积/完整cell权重不符，不能重归一化partial')
+                raise ValueError('原生交片面积或按有效格面积计算的权重不符')
             if np.linalg.norm(xy-_finite_vector(sample['target_xy_m'],(2,),'真实片质心')) > mapping_tolerance_m:
                 raise ValueError('原生积分点不是真实交片质心')
             parts.append(polygon); weight = piece_area/area; heights = {}; sample_identity = {}
@@ -338,10 +552,46 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
                 sort_keys=True,separators=(',',':')).encode('utf-8'));record_digest.update(b'\n');piece_count += 1
         if not parts:raise ValueError('有效原生cell没有实际正面积交片')
         union = unary_union(parts);summed = math.fsum(p.area for p in parts)
-        discrepancy = max(float(cell.difference(union).area),float(union.difference(cell).area),
-            max(0.,summed-float(union.area)),abs(summed-area))/area
+        if partial:
+            arrays = arrays_by_patch.get(key[0])
+            if arrays is None:
+                raise ValueError('原生部分格缺少同次归档的完整工作面投影图')
+            if key[0] not in projection_cache:
+                projection_cache[key[0]] = _boundary_projection_for_audit(
+                    arrays, patch.get('physical_boundary_edges'), bodies, world_nodes, origin, basis)
+            projections, member_boundaries, undeclared_boundaries = projection_cache[key[0]]
+            independently_covered = _independent_common_coverage(cell, projections)
+            uncovered = cell.difference(independently_covered)
+            line_roundoff = 128*np.finfo(float).eps*max(dx, dy, *map(abs, cell.bounds))
+            x0, y0, x1, y1 = cell.bounds
+            interior = box(x0+line_roundoff, y0+line_roundoff, x1-line_roundoff, y1-line_roundoff)
+            if any(edge.intersection(interior).length > line_roundoff
+                    for tree in undeclared_boundaries.values() for edge in
+                    tree.geometries[tree.query(interior, predicate='intersects')]):
+                raise ValueError('裁切格内存在未声明的真实工作面开边')
+            interior_boundary = independently_covered.boundary.intersection(interior)
+            unsupported_length, member_lengths = _certified_cut_line_lengths(interior_boundary, member_boundaries, line_roundoff)
+            if interior_boundary.length <= line_roundoff or unsupported_length > 4*line_roundoff:
+                raise ValueError('原生部分格内部裁切线缺少明确的真实物理边证据')
+            reported_missing = geometry_from_geojson(coverage['missing_geometry_geojson'])
+            support_error = max(float(independently_covered.symmetric_difference(union).area),
+                float(union.difference(cell).area), max(0., summed-float(union.area)), abs(summed-area),
+                abs(float(independently_covered.area)-_finite_scalar(coverage['covered_area_plane_m2'], '覆盖面积')))
+            nominal_error = max(
+                abs(nominal_area-_finite_scalar(coverage['area_plane_m2'], '名义矩形格面积')),
+                abs(float(uncovered.area)-_finite_scalar(coverage['missing_area_plane_m2'], '剩余格面积')),
+                float(uncovered.symmetric_difference(reported_missing).area))
+            discrepancy = max(support_error/area, nominal_error/nominal_area)
+            approved_members = [member for member, length in member_lengths.items() if length > 4*line_roundoff]
+            accepted_partials[key] = approved_members
+        else:
+            discrepancy = max(float(cell.difference(union).area),float(union.difference(cell).area),
+                max(0.,summed-float(union.area)),abs(summed-area))/area
         maximum['coverage_relative'] = max(maximum['coverage_relative'], discrepancy)
-        if discrepancy > coverage_relative_tolerance:raise ValueError('原生cell真实交片不满格或重复覆盖，不可作为原P0自由度')
+        if discrepancy > coverage_relative_tolerance:
+            raise ValueError('原生格的真实交片覆盖与几何独立重建不符或重复覆盖')
+        if allow_partial:
+            recomputed_areas.append(float(independently_covered.area) if partial else nominal_area)
         maximum['gap_m'] = max(maximum['gap_m'], abs(gap-_finite_scalar(record['gap_m'],'原cell平均gap m')))
         if 'gaps_m' in patch:
             maximum['gap_m'] = max(maximum['gap_m'], abs(gap-_finite_scalar(patch['gaps_m'][key[1]][key[2]],'原patch平均gap m')))
@@ -360,6 +610,41 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
         per_patch[key[0]] = per_patch.get(key[0],0)+1
         if progress is not None and (column+1)%128==0:
             progress(dict(stage='native_FE_partition_geometry_recomputed',cells=column+1,pieces=piece_count))
+    verified_exterior_count = 0
+    for offset, exterior in exterior_masks.items():
+        if not np.any(exterior):
+            continue
+        if offset not in projection_cache:
+            raise ValueError('已验证外格缺少相邻的已独立验证部分格')
+        projections, _, _ = projection_cache[offset]
+        grid = patches[offset]['grid']
+        grid = grid.as_dict() if hasattr(grid, 'as_dict') else grid
+        dx, dy = float(grid['spacing_x_m']), float(grid['spacing_y_m'])
+        for j, i in zip(*np.nonzero(exterior)):
+            centre = np.asarray(grid['origin_xy_m']) + [i*dx, j*dy]
+            cell = box(centre[0]-dx/2, centre[1]-dy/2, centre[0]+dx/2, centre[1]+dy/2)
+            verified = False
+            for dj, di in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                members_with_boundary = accepted_partials.get((offset, j+dj, i+di))
+                if not members_with_boundary:
+                    continue
+                # 由格中心和步长算共有边，避免相邻矩形因末位舍入变成互不相交。
+                if di:
+                    x = centre[0]+di*dx/2
+                    shared_edge = LineString([(x, centre[1]-dy/2), (x, centre[1]+dy/2)])
+                else:
+                    y = centre[1]+dj*dy/2
+                    shared_edge = LineString([(centre[0]-dx/2, y), (centre[0]+dx/2, y)])
+                for member in members_with_boundary:
+                    if (_independent_member_coverage(cell, projections[member]).area <= coverage_relative_tolerance*dx*dy and
+                        _independent_member_coverage(shared_edge, projections[member]).length <= coverage_relative_tolerance*shared_edge.length):
+                        verified = True
+                        break
+                if verified:
+                    break
+            if not verified:
+                raise ValueError('已验证外格仍有真实齿面覆盖，或缺少邻格物理边界')
+            verified_exterior_count += 1
     passed = (maximum['height_m'] <= mapping_tolerance_m and maximum['gap_m'] <= mapping_tolerance_m
         and maximum['shape_weight'] <= 1e-10 and maximum['ray_shape_closure_m'] <= mapping_tolerance_m
         and maximum['coefficient'] <= 1e-10 and maximum['lever_m'] <= mapping_tolerance_m
@@ -374,9 +659,16 @@ def audit_native_partition_geometry(system, meshes, *, result=None, mapping_tole
         loaded_finite_phi_geometry_checked=False,physical_pressure_verified=False,
         stiffness_assembled=False,factorization_performed=False,pressure_solved=False,
         definition='真实全局FE节点＋机械整体R0；完整交片面积/质心、原三角P1形函数、g0、W和lever重建；非NURBS')
+    if allow_partial:
+        proof['accepted_partial_cell_count'] = len(accepted_partials)
+        proof['verified_physical_exterior_cell_count'] = verified_exterior_count
+        proof['partial_cells_independently_checked'] = True
+        proof['partial_cell_geometry_fingerprint'] = native_geometry_definition_fingerprint(geometry)
     if include_recomputed_values:
         # 只供同次响应审核计算Wᵀu/力矩；证据保存数组身份后可移除完整数值。
         proof['recomputed_lever_arms_m'] = {m: np.asarray(v) for m, v in mean_levers.items()}
+        if allow_partial:
+            proof['recomputed_effective_cell_areas_m2'] = np.asarray(recomputed_areas)
     if operator_identity:
         proof.update(operator_identity)
     if system.get('operator_input_fingerprint') is not None:

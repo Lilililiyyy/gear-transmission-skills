@@ -105,18 +105,26 @@ def summarize_distributed_fe_cycle(states):
             area=_finite(field['cell_area_m2'],'原参考面元面积')
             if area<=0:raise ValueError('原参考面元面积须为正')
             pressure=field['pressure_pa'];force=field['forces_n'];mask=field['contact_mask']
-            if not (len(pressure)==len(force)==len(mask)):raise ValueError('原二维压力/力/接触掩码形状不同')
-            values=[];pressures=[];active=0
-            for pp,ff,mm in zip(pressure,force,mask):
-                if not (len(pp)==len(ff)==len(mm)):raise ValueError('原二维压力场行布局不一致')
-                for p,f,m in zip(pp,ff,mm):
+            integration_areas=field.get('integration_area_plane_m2')
+            variable_area=integration_areas is not None
+            if not variable_area:integration_areas=[[area]*len(row) for row in pressure]
+            if not (len(pressure)==len(force)==len(mask)==len(integration_areas)):
+                raise ValueError('原二维压力、力、接触掩码和积分面积形状不同')
+            values=[];pressures=[];active_areas=[]
+            for pp,ff,mm,aa in zip(pressure,force,mask,integration_areas):
+                if not (len(pp)==len(ff)==len(mm)==len(aa)):raise ValueError('原二维压力场行布局不一致')
+                for p,f,m,cell_area in zip(pp,ff,mm,aa):
                     p=_finite(p,'原P0压力Pa');f=_finite(f,'原平面合力N')
-                    if p<0 or f<0 or not math.isclose(f,p*area,rel_tol=1e-10,abs_tol=1e-10):
+                    cell_area=_finite(cell_area,'实际投影面元面积m²')
+                    if (p<0 or f<0 or cell_area<0 or cell_area>area*(1+2e-12) or
+                            (cell_area==0 and (m or p or f)) or not math.isclose(f,p*cell_area,rel_tol=1e-10,abs_tol=1e-10)):
                         raise ArithmeticError('原P0压力与平面合力不满足非负pA关系')
                     if not isinstance(m,bool):raise ValueError('原接触掩码须为布尔值')
-                    values.append(f);pressures.append(p);active+=int(m)
+                    values.append(f);pressures.append(p)
+                    if m:active_areas.append(cell_area)
             pair.append(dict(tooth_offset=offset,force_plane_n=math.fsum(values),
-                peak_pressure_pa=max(pressures,default=0.),active_P0_area_plane_m2=active*area))
+                peak_pressure_pa=max(pressures,default=0.),
+                active_P0_area_plane_m2=math.fsum(active_areas) if variable_area else len(active_areas)*area))
         total_force=math.fsum(p['force_plane_n'] for p in pair)
         if total_force<=0 or not math.isclose(total_force,_finite(result['total_force_plane_n'],'原总平面合力'),rel_tol=1e-10,abs_tol=1e-9):
             raise ArithmeticError('原逐齿平面合力之和与总量不一致')

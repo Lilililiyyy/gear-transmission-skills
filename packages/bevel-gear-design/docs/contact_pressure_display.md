@@ -1,6 +1,10 @@
 # 接触压力显示与原始解
 
-四联图固定顺序为：半解析瞬时、半解析周期最大、FE瞬时、FE周期最大。每幅独立使用从0开始的线性MPa色标，蓝→青→绿→黄→红；颜色不能跨图直接比较，应读取各自色标。横轴w_f为从外端向内端的齿宽位置，纵轴h为沿节锥法向朝齿顶的高度，绘图单位mm；p为法向接触压力。坐标投影不是等面积展开。
+[代表相位压力格验证](contact_grid_refinement.md)另行展示半解析和整轮 FE 两档瞬时压力，包含原始格均压和守恒连续显示。
+
+四联图上排为局部半解析，下排为整轮 FE，左列为瞬时压力，右列为周期最大压力。横轴 `w_f` 从外端向内端增加，纵轴 `h` 沿节锥法向朝齿顶增加，单位均为 mm。坐标投影不保面积。
+
+[中文首页 C03](../README.md#c03) 与 [C04](../README.md#c04) 共用 0–1,300 MPa 的线性 `jet` 色标。C03 标注的是[工程显示数组](../examples/results/relieved_contact/data/17_contact_composite_SI.npz)的最大值，C04 标注的是齿对 0 的原始格均压峰值。C03 的原始峰值、显示峰值与求解相位数分别保存在[显示记录](../examples/results/relieved_contact/data/17_contact_composite_display.json)的 `panels` 中。[原版工程图](../examples/results/relieved_contact/zh/17_contact_composite.png)与[原始视图](../examples/results/relieved_contact/zh/17_contact_composite_raw.png)保留每幅独立的色标，读数时请看各自图例。
 
 ## 两种视图
 
@@ -55,6 +59,8 @@ python examples/replot_contact_composite.py --view raw --stem 17_contact_composi
 程序接口为`contact_display.prepare_pressure_comparison`和`plot_pressure_comparison`；数值步骤在`contact_recovery`中，可独立调用。原精确三角等值域导出接口保留在`contact_composite`。
 
 ## English
+
+See the [representative-phase pressure-grid study](contact_grid_refinement.md#english) for instantaneous baseline and refined results, raw cell pressures and conservative continuous plots.
 
 The fixed panel order is semi-analytical instantaneous pressure, semi-analytical cycle maximum, FE instantaneous pressure, and FE cycle maximum. Each panel has an independent linear MPa colorbar, starting at zero blue and ending in red. Read each scale when comparing colors. Face-width coordinate w_f runs from heel to toe; h points toward the tip along the pitch-cone normal. Both plot axes use mm; p is normal pressure. The projection is not area preserving.
 

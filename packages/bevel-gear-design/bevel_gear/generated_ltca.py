@@ -151,7 +151,7 @@ def prepare_generated_ltca(pinion_request,wheel_request,*,pinion_blank_settings,
         refinement_radius_m=.0012,refinement_driving_angle_rad=0.,maximum_nodes=120000,
         width_count=25,profile_count=25,cad_models=None,meshes=None,
         refinement_driving_angles_rad=None,refinement_tooth_offsets=(-1,0,1),refinement_polylines_m=None,
-        factorization_factory=None,refinement_core_radius_m=None,refinement_regions=None):
+        factorization_factory=None,refinement_core_radius_m=None,refinement_regions=None,assembly_batch_elements=None):
     """实际整轮CAD→Gmsh→完全固定孔壁→两体线弹性；可显式复用同模型CAD/网格。
 
     meshes仅接收调用方明确准备的SI四面体网格；拒绝矛盾单位/边界/实体数，
@@ -159,6 +159,7 @@ def prepare_generated_ltca(pinion_request,wheel_request,*,pinion_blank_settings,
     网格记unknown，不冒称同一CAD已验证。孔壁固定不含轴/轴承/配合柔度。
     factorization_factory可明确接入完成SPD分解并提供solve的专业数值引擎；
     默认SciPy分解，不改变Kff、材料、单元或边界，响应另检相对残差。
+    assembly_batch_elements用于降低单元刚度与临时稀疏索引的组装峰值内存。
     refinement_regions可按pinion/wheel提供额外局部SI折线场；只在自动
     划网时与原全轨迹场取Min。复用网格不能再应用新的网格控制场。
     """
@@ -265,7 +266,7 @@ def prepare_generated_ltca(pinion_request,wheel_request,*,pinion_blank_settings,
         tolerance=max(model.settings.boolean_tolerance_m*2,bore*1e-8)
         fixed=np.flatnonzero(np.abs(np.linalg.norm(nodes[:,:2],axis=1)-bore)<=tolerance)
         system=ElasticSystem(mesh,material,fixed,maximum_dofs=3*maximum_nodes,
-            factorization_factory=factorization_factory)
+            factorization_factory=factorization_factory,assembly_batch_elements=assembly_batch_elements)
         volume_error=system.diagnostics['volume_m3']/model.diagnostics['volume_m3']-1
         if abs(volume_error)>.02:
             raise ValueError("体网格与实际CAD体积差超过2%；拒绝未匹配轮体或过粗体积分辨率")

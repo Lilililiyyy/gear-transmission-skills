@@ -121,6 +121,8 @@ def _reconstruct_center_pressure_field(result,*,tooth_offset=0):
     if not np.array_equal(valid,np.asarray(patch['valid_mask'])) or not np.isfinite(pressure[valid]).all() or np.any(pressure[valid]<0):
         raise ValueError('压力场和实际几何有效域不一致或有非法压力')
     if not np.isfinite(force).all() or np.any(force<0) or np.any(force[~valid]!=0):raise ValueError('实际有效域外不得承载，原单元力须有限非负')
+    if 'integration_area_plane_m2' in field and np.any(valid & np.asarray(patch.get('native_partial_cell_mask',False))):
+        raise ValueError('裁切面元须使用原交片和有效积分面积，规则完整面元P1重绘不适用')
     cell_area=_positive(float(field['cell_area_m2']),'规则参考单元面积m²')
     if not np.allclose(pressure[valid]*cell_area,force[valid],rtol=2e-10,atol=1e-9):raise ValueError('原面元压力乘参考面积不等于原力')
     ny,nx=pressure.shape;all_triangles=[]

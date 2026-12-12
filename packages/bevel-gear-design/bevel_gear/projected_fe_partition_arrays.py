@@ -1,7 +1,8 @@
 """真实双FE交片的批量精确P0积分与typed数组，不求接触QP。
 
-数学与冻结projected_fe_partition一致：完整P0矩形的每单位平面合力，
-在所有真实正面积凸片上积分P1位移迹。部分覆盖不归一化、不补零。
+在所有真实正面积凸片上积分P1位移迹。默认仅完整P0矩形进入W；
+显式允许且逐格声明的部分覆盖按双侧实际有效投影面积定义合力，
+不跨缺失区域加载。
 原单值/连续图先验仍由冻结ProjectedFacetBody执行；本模块只批量化
 交片、重心坐标、g/W/力臂与固定仿射片顶点检查，不宣称全周期已验证。
 """
@@ -63,11 +64,13 @@ class ArrayProjectedFEIntegrator:
         result.barycentric_tolerance=barycentric_tolerance;result.overlap_relative_tolerance=overlap_relative_tolerance
         return result
 
-    def build_cells(self,cells,*,coverage_relative_tolerance=2e-12,maximum_pieces=1000000):
+    def build_cells(self,cells,*,coverage_relative_tolerance=2e-12,maximum_pieces=1000000,
+            allow_partial_cells=False):
         """保留所有正面积交片；返回稀疏W、轻量header、typed片/顶点数组。
 
-        不直接接入原QP。cell_statuses的缺失GeoJSON与partial记录为真实
-        不完整区域；只有完整cell进入W，partial的原交片仍保留在arrays。
+        默认只有完整矩形进入W。启用allow_partial_cells后，只有声明
+        allow_partial=True的非空部分格按真实交片面积积分。缺失域始终
+        保留GeoJSON；缺失格没有W列，也不赋零压。
         """
         import numpy as np
         import shapely
@@ -77,21 +80,28 @@ class ArrayProjectedFEIntegrator:
         if isinstance(coverage_relative_tolerance,bool) or not math.isfinite(coverage_relative_tolerance) or coverage_relative_tolerance<=0:
             raise ValueError('覆盖相对容差须为正有限值')
         if isinstance(maximum_pieces,bool) or not isinstance(maximum_pieces,int) or maximum_pieces<1:raise ValueError('交片上限须为正整数')
-        requests=list(cells);count=len(requests);keys=[];bounds=[]
+        if not isinstance(allow_partial_cells,bool):raise ValueError('部分面元开关须为布尔值')
+        requests=list(cells);count=len(requests);keys=[];bounds=[];partial_permissions=[]
         for index,cell in enumerate(requests):
             key=tuple(cell.get(k,d) for k,d in (('tooth_offset',0),('row',0),('column',index)))
             value=np.asarray(cell['bounds_xy_m'],dtype=float)
             if any(isinstance(k,bool) or not isinstance(k,Integral) for k in key):raise ValueError('物理齿/行列须为真实整数索引')
             if value.shape!=(4,) or not np.isfinite(value).all() or value[2]<=value[0] or value[3]<=value[1]:raise ValueError('压力矩形须为有限正面积')
+            permission=cell.get('allow_partial',False)
+            if not isinstance(permission,bool):raise ValueError('逐格部分面元声明须为布尔值')
+            partial_permissions.append(permission)
             keys.append(tuple(int(k) for k in key));bounds.append(value)
         if len(set(keys))!=count:raise ValueError('压力cell物理索引重复')
         bounds=np.asarray(bounds,dtype=float).reshape((-1,4))
         polygons=shapely.box(bounds[:,0],bounds[:,1],bounds[:,2],bounds[:,3]);areas=np.asarray(shapely.area(polygons))
         cell_tree=STRtree(polygons);pairs=cell_tree.query(polygons,predicate='intersects')
+        overlap_pairs=[]
         if pairs.size:
             first,second=pairs[:,pairs[1]>pairs[0]]
             overlap=shapely.area(shapely.intersection(polygons[first],polygons[second]))
             if np.any(overlap>self.overlap_relative_tolerance*np.minimum(areas[first],areas[second])):raise ValueError('压力cell存在正面积重叠')
+            if allow_partial_cells:
+                overlap_pairs=list(zip(first[overlap>0],second[overlap>0]))
         bodies=self.bodies;body_polygons=[np.asarray(b.polygons,dtype=object) for b in bodies]
         pairs=bodies[0].tree.query(polygons,predicate='intersects')
         cell1,face1=pairs;one=shapely.intersection(polygons[cell1],body_polygons[0][face1]);positive=shapely.area(one)>0
@@ -108,7 +118,6 @@ class ArrayProjectedFEIntegrator:
         order=np.argsort(cell_ids,kind='stable');pieces=pieces[order];cell_ids=cell_ids[order]
         facet_ids=[v[order] for v in facet_ids]
         piece_areas=np.asarray(shapely.area(pieces));xy=np.asarray(shapely.get_coordinates(shapely.centroid(pieces))).reshape((-1,2))
-        weights=piece_areas/areas[cell_ids]
         body_data={};maximum_closure=np.zeros(count)
         for body,facets,sign in zip(bodies,facet_ids,(-1.,1.)):
             data=_point_data(body,facets,xy,barycentric_tolerance=self.barycentric_tolerance)
@@ -120,30 +129,59 @@ class ArrayProjectedFEIntegrator:
             body_data[body.name]=data
             np.maximum.at(maximum_closure,cell_ids,data['closure_error_m'])
         gap=body_data[bodies[1].name]['height_m']-body_data[bodies[0].name]['height_m']
-        mean_gap=np.bincount(cell_ids,weights=weights*gap,minlength=count)
-        mean_levers={b.name:np.bincount(cell_ids,weights=weights*body_data[b.name]['levers_m'],minlength=count) for b in bodies}
         actual_areas={b.name:np.bincount(cell_ids,weights=body_data[b.name]['actual_area_piece_m2'],minlength=count) for b in bodies}
         piece_counts=np.bincount(cell_ids,minlength=count);offsets=np.r_[0,np.cumsum(piece_counts)]
-        statuses=[];complete=np.zeros(count,dtype=bool)
+        statuses=[];complete=np.zeros(count,dtype=bool);accepted_partial=np.zeros(count,dtype=bool)
+        effective_areas=np.zeros(count)
+        overlap_indices={index for pair in overlap_pairs for index in pair}
+        supports={}
         for index,polygon in enumerate(polygons):
             selected=pieces[offsets[index]:offsets[index+1]]
             covered=shapely.union_all(selected);missing=polygon.difference(covered);excess=covered.difference(polygon)
             summed=float(piece_areas[offsets[index]:offsets[index+1]].sum());overlap=max(0.,summed-float(covered.area))
             if overlap>coverage_relative_tolerance*areas[index]:raise ArithmeticError('同cell真实交片有超限面积重叠')
             complete[index]=missing.area<=coverage_relative_tolerance*areas[index] and excess.area<=coverage_relative_tolerance*areas[index] and abs(summed-areas[index])<=coverage_relative_tolerance*areas[index]
+            accepted_partial[index]=(allow_partial_cells and partial_permissions[index] and not complete[index]
+                and summed>0 and covered.area>0)
+            if accepted_partial[index]:
+                # 对裁切后狭小片域，用其实际面积约束误差，避免名义矩形容差掩盖重复加载。
+                support_tolerance=coverage_relative_tolerance*summed
+                if abs(summed-covered.area)>support_tolerance or excess.area>support_tolerance:
+                    raise ArithmeticError('部分面元的实际交片有超限重叠或越界')
+                effective_areas[index]=summed
+            elif complete[index]:
+                effective_areas[index]=areas[index]
+            if index in overlap_indices:
+                supports[index]=covered
             statuses.append(dict(requested_cell_index=index,tooth_offset=keys[index][0],row=keys[index][1],column=keys[index][2],
                 status='complete' if complete[index] else 'partial',area_plane_m2=float(areas[index]),covered_area_plane_m2=float(covered.area),
                 summed_piece_area_plane_m2=summed,missing_area_plane_m2=float(missing.area),overlap_area_plane_m2=overlap,
                 missing_geometry_geojson=missing.__geo_interface__,piece_count=int(piece_counts[index]),
-                integration_weight_sum=float(weights[offsets[index]:offsets[index+1]].sum()),record_index=None))
-        cell_to_column=np.full(count,-1,dtype=np.int64);cell_to_column[complete]=np.arange(int(complete.sum()))
+                allow_partial=partial_permissions[index],accepted_partial=bool(accepted_partial[index]),
+                effective_area_plane_m2=float(effective_areas[index]),record_index=None))
+        # 完整格、拒绝格沿用原分母。部分格仅以自身所覆盖的面积定义合力f=pA；
+        # 同一套面积权重构造g、力臂和W，使W.T位移迹与W施力功共轭。
+        denominator=np.where(accepted_partial,effective_areas,areas)
+        weights=piece_areas/denominator[cell_ids]
+        for index,status in enumerate(statuses):
+            status['integration_weight_sum']=float(weights[offsets[index]:offsets[index+1]].sum())
+        mean_gap=np.bincount(cell_ids,weights=weights*gap,minlength=count)
+        mean_levers={b.name:np.bincount(cell_ids,weights=weights*body_data[b.name]['levers_m'],minlength=count) for b in bodies}
+        active=complete|accepted_partial
+        active_count=int(active.sum())
+        for i,j in overlap_pairs:
+            if active[i] and active[j] and (accepted_partial[i] or accepted_partial[j]):
+                limit=self.overlap_relative_tolerance*min(effective_areas[i],effective_areas[j])
+                if supports[i].intersection(supports[j]).area>limit:
+                    raise ValueError('相邻部分面元的实际支承存在正面积重叠')
+        cell_to_column=np.full(count,-1,dtype=np.int64);cell_to_column[active]=np.arange(active_count)
         piece_columns=cell_to_column[cell_ids];usable=piece_columns>=0;matrices={}
         for body in bodies:
             data=body_data[body.name]
             rows=(3*data['global_node_ids'][usable,:,None]+np.arange(3)).ravel()
             columns=np.repeat(piece_columns[usable],9)
             values=(weights[usable,None,None]*data['shape_weights'][usable,:,None]*data['coefficients_local'][usable,None,:]).ravel()
-            matrices[body.name]=sparse.coo_matrix((values,(rows,columns)),shape=(3*body.total_node_count,int(complete.sum()))).tocsc()
+            matrices[body.name]=sparse.coo_matrix((values,(rows,columns)),shape=(3*body.total_node_count,active_count)).tocsc()
         # 与冻结逐片实现一样保留完整cell四角；批量射线只取实际相交面，
         # 在共享边上任一相邻面给出相同P1位置，不外推或夹取。
         cb=bounds[complete];corner_xy=np.stack((cb[:,[0,1]],cb[:,[2,1]],cb[:,[2,3]],cb[:,[0,3]]),axis=1).reshape((-1,2))
@@ -151,16 +189,20 @@ class ArrayProjectedFEIntegrator:
         hit,first_hit=np.unique(corner_query[0],return_index=True)
         if not np.array_equal(hit,np.arange(len(corner_xy))):raise ArithmeticError('完整cell角点缺真实FE覆盖，不补虚假射线')
         corner_world=_point_data(bodies[0],corner_query[1,first_hit],corner_xy,barycentric_tolerance=self.barycentric_tolerance)['mapped_world_m'].reshape((-1,4,3))
-        records=[];partial_records=[]
+        records=[];partial_records=[];complete_index=0
         for index,status in enumerate(statuses):
             record=dict(tooth_offset=keys[index][0],row=keys[index][1],column=keys[index][2],requested_cell_index=index,
-                gap_m=float(mean_gap[index]),area_plane_m2=float(areas[index]),
+                gap_m=float(mean_gap[index]),area_plane_m2=float(denominator[index]),
+                nominal_area_plane_m2=float(areas[index]),
                 actual_area_m2={b.name:float(actual_areas[b.name][index]) for b in bodies},
                 levers_m={b.name:float(mean_levers[b.name][index]) for b in bodies},
                 geometric_levers_m={b.name:float(mean_levers[b.name][index]) for b in bodies},
                 maximum_mapping_error_m=float(maximum_closure[index]),coverage=status)
-            if complete[index]:
-                status['record_index']=len(records);record['first_corner_points_world_m']=corner_world[len(records)]
+            if active[index]:
+                status['record_index']=len(records)
+                if complete[index]:
+                    record['first_corner_points_world_m']=corner_world[complete_index]
+                    complete_index+=1
                 records.append(record)
             else:record['interpretation']='不满格原积分诊断；权重未归一化，不进入QP';partial_records.append(record)
         # 原始每片外环去掉重复闭合点，保留ragged偏移；所有正面积片均保留。
@@ -171,6 +213,7 @@ class ArrayProjectedFEIntegrator:
         return dict(schema='projected_FE_partition_typed_arrays_v1',records=records,partial_records=partial_records,
             matrices=matrices,cell_statuses=statuses,requested_cell_keys=np.asarray(keys,dtype=np.int64).reshape((-1,3)),
             cell_bounds_xy_m=bounds,cell_areas_m2=areas,cell_complete_mask=complete,cell_to_column=cell_to_column,
+            cell_effective_areas_m2=effective_areas,cell_active_mask=active,cell_accepted_partial_mask=accepted_partial,
             piece_cell_indices=cell_ids,piece_facet_indices={b.name:ids for b,ids in zip(bodies,facet_ids)},
             piece_centroids_xy_m=xy,piece_areas_m2=piece_areas,piece_integration_weights=weights,piece_gap_m=gap,
             complete_cell_first_corner_points_world_m=corner_world,
@@ -181,7 +224,10 @@ class ArrayProjectedFEIntegrator:
                 plane_origin_world_m=b.origin,plane_basis_rows=b.basis,plane_normal_world=b.normal) for b in bodies},
             projection_audits={b.name:b.projection_audit for b in bodies},piece_count=len(pieces),requested_cell_count=count,
             complete_cell_count=int(complete.sum()),partial_cell_count=int((~complete).sum()),
-            original_NURBS_gap_used=False,closest_point_clamping_used=False,partial_cell_renormalization_used=False,
+            active_cell_count=active_count,accepted_partial_cell_count=int(accepted_partial.sum()),
+            rejected_partial_cell_count=len(partial_records),allow_partial_cells=allow_partial_cells,
+            original_NURBS_gap_used=False,closest_point_clamping_used=False,
+            partial_cell_renormalization_used=bool(accepted_partial.any()),
             geometry_source='FE_boundary',integration_method='P0_cell_intersection_with_both_actual_FE_triangles_centroid_exact',
             quadrature_object_dictionaries_created=False,QP_connected=False,K_assembled=False,factorizations=0,
             barycentric_tolerance=self.barycentric_tolerance,piece_vertex_shape_validation_performed=False,
@@ -227,7 +273,7 @@ def evaluate_array_piece_vertices(system,displacements_local_m,theta_rad,*,follo
     result=dict(minimum_remaining_gap_m=min((r['minimum_remaining_gap_m'] for r in rows),default=None),cell_checks=rows,
         fixed_piecewise_affine_extrema_evaluated=True,loaded_finite_rotation_rebuilt=False,whole_flank_nonpenetration_certified=False,
         piece_vertex_shape_validation_performed=True,
-        partial_cells_excluded_from_QP_but_preserved=True)
+        partial_cells_excluded_from_QP_but_preserved=not system.get('accepted_partial_cell_count',0))
     if return_vertex_values:result.update(vertex_remaining_gaps_m=gap,piece_of_vertex=piece_of_vertex)
     return result
 

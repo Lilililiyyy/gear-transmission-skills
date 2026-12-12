@@ -69,6 +69,8 @@ python examples/replot_native_response.py --output output/response --lang both
 
 原压力与TE／刚度CSV在[案例结果目录](../examples/results/relieved_contact/)，可独立读取。标准评级应力、LTCA局部压力、总TE与局部半空间闭合量分别定义，不跨模型互换。
 
+[代表相位压力格验证](contact_grid_refinement.md)提供半解析和整轮 FE 的基准及加密瞬时压力。运行 `python examples/check_contact_grid_refinement.py` 可从公开 SI 数据独立核对峰压、承载面积及合力。
+
 ## English
 
 The 17/47 example shares macrogeometry across nominal rating and relieved contact analysis, with separate manufacturing inputs. The table links the nominal case and MASTA reference, actual relieved solids, 129-phase local semi-analytical case, nine-phase full-gear FE case, and 16/32 straight-gear design. Nominal strength comparisons do not validate spatial pressure on the relieved geometry.
@@ -84,3 +86,5 @@ The three replot commands reproduce the engineering pressure view, raw pressure 
 Default FE rendering uses a 50 μm physical recovery length while preserving each original tooth's reference-plane normal resultant, then interpolates along contact tracks from nine solved phases to 129 display phases. The raw view applies neither step. See [Pressure-display methods](contact_pressure_display.md) for raw/displayed peaks, settings and limitations, and [contact-scale data](../examples/results/relieved_contact/contact_scale_reference.json) for an independent Hertz scale check.
 
 Original pressure maps and TE/stiffness CSVs are in the [example results](../examples/results/relieved_contact/). Standard rating stress, local LTCA pressure, total TE and local half-space closure are distinct quantities, not substitutes across models.
+
+The [representative-phase refinement study](contact_grid_refinement.md#english) includes baseline and refined instantaneous pressure arrays for both methods. Run `python examples/check_contact_grid_refinement.py` to check the peak pressure, projected contact area and resultant from the supplied SI arrays.

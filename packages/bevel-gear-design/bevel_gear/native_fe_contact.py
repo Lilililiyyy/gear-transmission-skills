@@ -82,10 +82,12 @@ def _coverage(system):
         if source.shape != valid.shape or partial.shape != valid.shape:
             raise ValueError('源请求、完整和partial掩码布局不同')
         rows.append(dict(tooth_offset=patch['tooth_offset'], requested=int(source.sum()),
-            complete=int((valid & source).sum()), missing=int((source & ~valid).sum()),
+            complete=int((valid & source & ~partial).sum()), missing=int((source & ~valid).sum()),
             partial=int(partial.sum()), unexpected=int((valid & ~source).sum())))
-    passed = all(not row['missing'] and not row['partial'] and not row['unexpected'] for row in rows)
-    passed = passed and all(a is None or a['partial_cell_count'] == 0 for a in system['typed_patch_arrays'])
+        if system['geometry'].get('allow_partial_cells'):
+            rows[-1]['accepted_partial']=int((valid & source & partial).sum())
+    passed = all(not row['missing'] and not row['unexpected'] and row['partial']==row.get('accepted_partial',0) for row in rows)
+    passed = passed and all(a is None or not a['partial_records'] for a in system['typed_patch_arrays'])
     return dict(passed=passed, patches=rows, requested_cell_set_not_shrunk=True)
 
 
@@ -109,13 +111,15 @@ def solve_native_fe_contact(prepared, geometry_template, *, compact_facets=None,
         maximum_outer_iterations=6, outer_step_tolerance_rad=1e-8, maximum_working_set=2048,
         maximum_fe_ray_closure_m=1e-10, mean_geometry_tolerance_m=1e-10,
         maximum_piece_penetration_m=2e-7, maximum_pinion_torque_relative_residual=0.02,
-        batch_cells=128, include_body_fields=False, progress=None):
+        batch_cells=128, include_body_fields=False, progress=None, allow_partial_cells=False):
     """求单相位直齿/弧齿锥齿轮真实FE边界的P0受载接触，不写文件。
 
     geometry_template为SI字典：frames给两体整体R0/世界轴，另含主动角、
     参考从动角、主动有符号扭矩、z1/z2及patches。每patch明确物理齿k、
     grid、plane和requested_mask；source_material_reference_frames可保留
     材料显示Rk。旧间隙/压力/柔度不作为输入；每次调用均冷启动首个QP。
+    allow_partial_cells为显式工程分支。输入按patch声明候选部分格、真实
+    FE工作面开边和可选外邻格。已核实的裁切格按自身实际面积定义压力。
 
     compact_facets可显式给真实表面节点/全局编号/三角形；None时由完整
     四面体边界及有限CAD工作面提取。内部始终校验compact确属于prepared。
@@ -140,13 +144,15 @@ def solve_native_fe_contact(prepared, geometry_template, *, compact_facets=None,
     _positive(maximum_pinion_torque_relative_residual, 'maximum_pinion_torque_relative_residual')
     _positive(batch_cells, 'batch_cells', integer=True)
     if not isinstance(include_body_fields, bool): raise ValueError('include_body_fields须为布尔值')
+    if not isinstance(allow_partial_cells, bool): raise ValueError('allow_partial_cells须为布尔值')
     if set(prepared.systems) != set(MEMBERS): raise ValueError('prepared须为pinion/wheel两体原FE系统')
     names = ('frames', 'patches', 'driving_angle_rad', 'reference_follower_angle_rad', 'pinion_torque_nm', 'pinion_to_wheel_ratio')
     for name in names:
         if name not in geometry_template: raise ValueError('geometry_template缺少显式字段：'+name)
     template = {name: deepcopy(geometry_template[name]) for name in names}
     # 明确只取几何定义，旧pressure/gaps/柔度等额外载荷字段不参与新算子。
-    allowed = ('tooth_offset', 'grid', 'plane', 'requested_mask', 'source_material_reference_frames')
+    allowed = ('tooth_offset', 'grid', 'plane', 'requested_mask', 'source_material_reference_frames',
+        'partial_boundary_mask','physical_exterior_mask','physical_boundary_edges')
     template['patches'] = [{name: deepcopy(p[name]) for name in allowed if name in p} for p in template['patches']]
     if any(any(name not in p for name in ('tooth_offset', 'grid', 'plane', 'requested_mask')) for p in template['patches']):
         raise ValueError('每个patch须明确tooth_offset/grid/plane/requested_mask')
@@ -175,15 +181,18 @@ def solve_native_fe_contact(prepared, geometry_template, *, compact_facets=None,
         compact_facets, extraction = extract_native_flank_compacts(prepared, offsets, progress=progress)
     compact, mesh_identity, compact_audit = _validate_compacts(prepared, compact_facets, offsets,
         boundary_verified=extraction is not None, progress=progress)
-    input_fingerprint = _digest(dict(geometry_template=template, actual_native_mesh_numeric_identity=mesh_identity,
+    inputs = dict(geometry_template=template, actual_native_mesh_numeric_identity=mesh_identity,
         compact_identity=compact_audit, maximum_outer_iterations=maximum_outer_iterations,
         outer_step_tolerance_rad=outer_step_tolerance_rad, maximum_working_set=maximum_working_set,
         maximum_fe_ray_closure_m=maximum_fe_ray_closure_m, mean_geometry_tolerance_m=mean_geometry_tolerance_m,
         maximum_piece_penetration_m=maximum_piece_penetration_m,
-        maximum_pinion_torque_relative_residual=maximum_pinion_torque_relative_residual))
+        maximum_pinion_torque_relative_residual=maximum_pinion_torque_relative_residual)
+    if allow_partial_cells:inputs['allow_partial_cells']=True
+    input_fingerprint = _digest(inputs)
     system = native.build_native_fe_contact_operator(compact, template['patches'], template['frames'],
         template['reference_follower_angle_rad'], driving_angle_rad=template['driving_angle_rad'],
-        pinion_torque_nm=template['pinion_torque_nm'], pinion_to_wheel_ratio=template['pinion_to_wheel_ratio'], batch_cells=batch_cells)
+        pinion_torque_nm=template['pinion_torque_nm'], pinion_to_wheel_ratio=template['pinion_to_wheel_ratio'], batch_cells=batch_cells,
+        **({'allow_partial_cells':True} if allow_partial_cells else {}))
     base = system; history = []; previous_keys = None; checks = None; core = None; reasons = []
     for outer in range(maximum_outer_iterations):
         core = None

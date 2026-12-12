@@ -138,14 +138,16 @@ class ProjectedFacetBody:
 
 def build_projected_fe_contact_system(first,second,plane,cells,*,coverage_relative_tolerance=2e-12,
         overlap_relative_tolerance=256*2.220446049250313e-16,minimum_normal_cosine=1e-6,
-        barycentric_tolerance=5e-11,maximum_pieces=1000000,include_vertex_validation=True):
-    """输出兼容分布接触的records/稀疏W；不满格只列partial，不进入QP。
+        barycentric_tolerance=5e-11,maximum_pieces=1000000,include_vertex_validation=True,
+        allow_partial_cells=False):
+    """输出兼容分布接触的records/稀疏W；默认仅完整面元进入W。
 
     first/second：name、nodes_m、triangles、rotation_rows、axis_world；可给
     全局节点号/真实体节点总数、平移和轴原点。plane为origin_world_m、
     tangent_rows(2×3)、normal_world。每个cell给bounds_xy_m(xmin,ymin,
-    xmax,ymax)及tooth_offset/row/column。f=p*完整cell面积，故片权始终
-    为真实片面积/cell面积，绝不将缺失面积重新归一化。
+    xmax,ymax)及tooth_offset/row/column。开启部分面元且逐格声明
+    allow_partial=True时，正面积双侧交片定义有效支承A，f=p*A；
+    缺失域保留，零覆盖不产生列。完整面元仍以名义矩形面积为A。
     """
     import numpy as np
     from scipy import sparse
@@ -156,6 +158,7 @@ def build_projected_fe_contact_system(first,second,plane,cells,*,coverage_relati
         if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<=0:raise ValueError('几何审核容差须为正有限显式数')
     if isinstance(maximum_pieces,bool) or not isinstance(maximum_pieces,int) or maximum_pieces<1:raise ValueError('分片上限须为正整数')
     if not isinstance(include_vertex_validation,bool):raise ValueError('分片顶点审核数据开关须为布尔值')
+    if not isinstance(allow_partial_cells,bool):raise ValueError('部分面元开关须为布尔值')
     origin=_vector(plane['origin_world_m'],3,'投影原点');normal=_vector(plane['normal_world'],3,'投影法向')
     basis=np.asarray(plane['tangent_rows'],dtype=float)
     if basis.shape!=(2,3) or not np.isfinite(basis).all() or abs(float(normal@normal)-1)>1e-11 or not np.allclose(basis@basis.T,np.eye(2),rtol=0,atol=1e-11) or not np.allclose(np.cross(basis[0],basis[1]),normal,rtol=0,atol=1e-11):raise ValueError('共同投影basis/n须构成正向正交单位坐标系')
@@ -167,15 +170,23 @@ def build_projected_fe_contact_system(first,second,plane,cells,*,coverage_relati
         cell_keys.add(key);bounds=_vector(cell['bounds_xy_m'],4,'cell矩形界')
         if bounds[2]<=bounds[0] or bounds[3]<=bounds[1]:raise ValueError('cell矩形面积须为正')
         cell_polygons.append(box(*bounds))
+        if not isinstance(cell.get('allow_partial',False),bool):raise ValueError('逐格部分面元声明须为布尔值')
     cell_tree=STRtree(cell_polygons)
+    overlapping_prior={}
     for i,p in enumerate(cell_polygons):
         for j in cell_tree.query(p,predicate='intersects'):
             j=int(j)
-            if j>i and p.intersection(cell_polygons[j]).area>overlap_relative_tolerance*min(p.area,cell_polygons[j].area):raise ValueError('压力cell存在正面积重叠，不能重复定义同一物理域的P0未知量')
+            if j<=i:continue
+            overlap=p.intersection(cell_polygons[j]).area
+            if overlap>overlap_relative_tolerance*min(p.area,cell_polygons[j].area):raise ValueError('压力cell存在正面积重叠，不能重复定义同一物理域的P0未知量')
+            if allow_partial_cells and overlap>0:
+                overlapping_prior.setdefault(j,[]).append(i)
+    overlapping_indices=set(overlapping_prior)|{i for prior in overlapping_prior.values() for i in prior}
+    supports={}
     options=dict(minimum_normal_cosine=minimum_normal_cosine,overlap_relative_tolerance=overlap_relative_tolerance,barycentric_tolerance=barycentric_tolerance)
     bodies=[ProjectedFacetBody(data,(origin,basis,normal),**options) for data in (first,second)]
     rows={b.name:[] for b in bodies};cols={b.name:[] for b in bodies};values={b.name:[] for b in bodies}
-    records=[];statuses=[];partial_records=[];total_pieces=0
+    records=[];statuses=[];partial_records=[];total_pieces=0;complete_count=0;accepted_partial_count=0
     for cell_index,cell in enumerate(requests):
         bounds=_vector(cell['bounds_xy_m'],4,'cell矩形界')
         if bounds[2]<=bounds[0] or bounds[3]<=bounds[1]:raise ValueError('cell矩形面积须为正')
@@ -223,22 +234,49 @@ def build_projected_fe_contact_system(first,second,plane,cells,*,coverage_relati
         overlap=max(0.,summed-covered_area);missing=polygon.difference(covered);excess=covered.difference(polygon)
         if overlap>coverage_relative_tolerance*area:raise ArithmeticError('cell分片存在超审核门限的重叠，不重复施加载荷')
         complete=bool(missing.area<=coverage_relative_tolerance*area and excess.area<=coverage_relative_tolerance*area and abs(summed-area)<=coverage_relative_tolerance*area)
+        permission=cell.get('allow_partial',False)
+        accepted_partial=allow_partial_cells and permission and not complete and summed>0 and covered_area>0
+        active=complete or accepted_partial
+        effective_area=area if complete else 0.0
+        if complete:
+            complete_count+=1
+        if accepted_partial:
+            support_tolerance=coverage_relative_tolerance*summed
+            if abs(summed-covered_area)>support_tolerance or excess.area>support_tolerance:
+                raise ArithmeticError('部分面元的实际交片有超限重叠或越界')
+            effective_area=summed
+            # 按实际支承重新积分平均间隙及力臂，W同样使用该片权。
+            for sample in samples:sample['integration_weight']=sample['piece_area_plane_m2']/effective_area
+            gap=sum(q['integration_weight']*q['gap_m'] for q in samples)
+            levers={b.name:sum(q['integration_weight']*q['levers_m'][b.name] for q in samples) for b in bodies}
+            accepted_partial_count+=1
+        if active and cell_index in overlapping_indices:
+            for prior in overlapping_prior.get(cell_index,()):
+                if prior not in supports:continue
+                other,other_area,other_partial=supports[prior]
+                limit=overlap_relative_tolerance*min(effective_area,other_area)
+                if (accepted_partial or other_partial) and covered.intersection(other).area>limit:
+                    raise ValueError('相邻部分面元的实际支承存在正面积重叠')
+            supports[cell_index]=(covered,effective_area,accepted_partial)
         audit=dict(requested_cell_index=cell_index,tooth_offset=int(cell.get('tooth_offset',0)),row=int(cell.get('row',0)),column=int(cell.get('column',cell_index)),
             status='complete' if complete else 'partial',area_plane_m2=area,covered_area_plane_m2=covered_area,
             summed_piece_area_plane_m2=summed,missing_area_plane_m2=float(missing.area),overlap_area_plane_m2=overlap,
             missing_geometry_geojson=missing.__geo_interface__,piece_count=len(samples),integration_weight_sum=sum(q['integration_weight'] for q in samples),
-            record_index=len(records) if complete else None)
+            allow_partial=permission,accepted_partial=accepted_partial,effective_area_plane_m2=effective_area,
+            record_index=len(records) if active else None)
         statuses.append(audit)
         record=dict(tooth_offset=audit['tooth_offset'],row=audit['row'],column=audit['column'],gap_m=gap,
-            area_plane_m2=area,actual_area_m2=actual,levers_m=levers,geometric_levers_m=levers.copy(),quadrature=samples,
+            area_plane_m2=effective_area if active else area,nominal_area_plane_m2=area,
+            actual_area_m2=actual,levers_m=levers,geometric_levers_m=levers.copy(),quadrature=samples,
             maximum_mapping_error_m=max((q['mappings'][b.name]['distance_m'] for q in samples for b in bodies),default=0.),
             geometry_branch='真实线性FE面投影分片；非NURBS精确gap',coverage=audit)
-        if not complete:
+        if not active:
             record['interpretation']='不满格诊断积分；权重未归一化，不能作为已接受QP变量'
             partial_records.append(record);continue
-        # 仅满格单元进入同协议的W/records；四角也从真实FE射线取得。
-        corners=[(bounds[0],bounds[1]),(bounds[2],bounds[1]),(bounds[2],bounds[3]),(bounds[0],bounds[3])]
-        record['first_corner_points_world_m']=[bodies[0].ray(xy)['mapped_world'].tolist() for xy in corners]
+        # 完整面元的四角从真实FE射线取得，部分面元仅保留交片几何。
+        if complete:
+            corners=[(bounds[0],bounds[1]),(bounds[2],bounds[1]),(bounds[2],bounds[3]),(bounds[0],bounds[3])]
+            record['first_corner_points_world_m']=[bodies[0].ray(xy)['mapped_world'].tolist() for xy in corners]
         column=len(records)
         for sample in samples:
             for b in bodies:
@@ -250,11 +288,14 @@ def build_projected_fe_contact_system(first,second,plane,cells,*,coverage_relati
         records.append(record)
     matrices={b.name:sparse.coo_matrix((values[b.name],(rows[b.name],cols[b.name])),shape=(3*b.total_node_count,len(records))).tocsc() for b in bodies}
     return dict(records=records,matrices=matrices,cell_statuses=statuses,partial_records=partial_records,
-        geometry_branch='projected_linear_FE_partition_v1',pressure_basis='P0投影矩形合力；真实FE三角交片精确积分',
-        original_NURBS_gap_used=False,closest_point_clamping_used=False,partial_cell_renormalization_used=False,
+        geometry_branch='projected_linear_FE_partition_v1',pressure_basis='P0投影支承合力；真实双侧FE三角交片精确积分',
+        original_NURBS_gap_used=False,closest_point_clamping_used=False,
+        partial_cell_renormalization_used=bool(accepted_partial_count),allow_partial_cells=allow_partial_cells,
         piece_vertex_validation_data_included=include_vertex_validation,
         projection_audits={b.name:b.projection_audit for b in bodies},requested_cell_count=len(statuses),
-        complete_cell_count=len(records),partial_cell_count=len(partial_records),piece_count=total_pieces,
+        complete_cell_count=complete_count,partial_cell_count=accepted_partial_count+len(partial_records),
+        active_cell_count=len(records),accepted_partial_cell_count=accepted_partial_count,
+        rejected_partial_cell_count=len(partial_records),piece_count=total_pieces,
         tolerances=dict(coverage_relative=coverage_relative_tolerance,overlap_relative=overlap_relative_tolerance,
             minimum_normal_cosine=minimum_normal_cosine,barycentric=barycentric_tolerance),
         units=dict(gap='m',force='N',pressure='Pa',area='m^2',lever='m',angle='rad'),
@@ -265,7 +306,7 @@ def evaluate_partition_remaining_gaps(system,displacements_local_m,theta_rad,*,f
     """核查固定分片上的线性化剩余gap，极小值在凸片顶点，非仅看平均。
 
     不执行加载刚体几何重建，也不替代外层有限旋转验收；审核范围仅为
-    已纳入QP的满格压力cell，不能当成整个有限齿面的完整零压证明。
+    已纳入算子的真实压力支承，不能当成整个有限齿面的完整零压证明。
     """
     import numpy as np
     if not system.get('piece_vertex_validation_data_included'):raise ValueError('本system未保留真实交片顶点数据，不能宣称处处仿射gap审核')
@@ -294,4 +335,4 @@ def evaluate_partition_remaining_gaps(system,displacements_local_m,theta_rad,*,f
         minimum=min(minimum,local_min)
     return dict(minimum_remaining_gap_m=None if not rows else minimum,cell_checks=rows,
         fixed_piecewise_affine_extrema_evaluated=True,loaded_finite_rotation_rebuilt=False,
-        whole_flank_nonpenetration_certified=False,checked_domain='仅已纳入QP的完整压力cell')
+        whole_flank_nonpenetration_certified=False,checked_domain='仅已纳入算子的真实压力支承')

@@ -65,10 +65,15 @@ def prepare_straight_ltca(geometry, *, pinion_cad_settings, wheel_cad_settings,
         if refine_tca is not None:
             # 明确围绕给定姿态的解析接触线加密；不声称覆盖任意转角。
             delta=refine_tca[member+'_polar_angle_rad']
-            lo=model.boundaries['end_inner']['z_m']
-            hi=model.boundaries['end_outer']['z_m']
-            for z in np.linspace(lo,hi,max(9,int((hi-lo)/refinement_radius_m)*2+1)):
-                refine_points.append(model.surface.profile.evaluate(float(z)/math.cos(delta),delta,'right'))
+            bounds = model.working_radii(delta)
+            if bounds is None:
+                raise ValueError("局部加密参考母线不在直齿实体工作面内")
+            lo, hi = bounds
+            length = hi - lo
+            if not settings.use_back_cones:
+                length = model.boundaries['end_outer']['z_m'] - model.boundaries['end_inner']['z_m']
+            for radius in np.linspace(lo, hi, max(9, int(length/refinement_radius_m)*2+1)):
+                refine_points.append(model.surface.profile.evaluate(float(radius), delta, 'right'))
         mesh=mesh_step_tetra(path,element_size_m=element_size_m,maximum_nodes=maximum_nodes,
             refinement_points_m=refine_points,refined_size_m=contact_refined_size_m,
             refinement_radius_m=refinement_radius_m if refine_points else None,
@@ -138,7 +143,8 @@ def solve_straight_fe_ltca(prepared, driving_angle_rad, pinion_torque_nm, *,
         tca={}
         facets={}
         for k in offsets:
-            result=solve_straight_tca(g,driving_angle_rad,tooth_offset=k,flank="right")
+            result=solve_straight_tca(g,driving_angle_rad,tooth_offset=k,flank="right",
+                                      cad_models=prepared.models)
             tca[k]=result
             if not result['converged']:continue
             for member,count in (("pinion",g.pinion.teeth),("wheel",g.wheel.teeth)):

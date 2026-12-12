@@ -58,17 +58,24 @@ def straight_pair_frames(geometry, driving_angle_rad, follower_angle_rad, *, too
 
 def solve_straight_tca(geometry, driving_angle_rad, *, tooth_offset=0, flank="right",
                        contact_line_samples=9, cone_distance_bounds_m=None,
-                       residual_tolerance=1e-9, maximum_evaluations=180):
+                       residual_tolerance=1e-9, maximum_evaluations=180, cad_models=None):
     """在有效齿廓域求解位置/法向联合残差，返回相切或明确的未啮合状态。
 
     以两极角和从动增量为未知量。位置先除球面半径，与单位法向共同
     构造无量纲残差。沿母线的有限接触段另检查两轮边界，不把无界
-    锥面相切自动当作整个实际齿宽都在接触。
+    锥面相切自动当作整个实际齿宽都在接触。独立调用沿用球面端界，
+    提供背锥模型时按两轮实际齿宽截取接触线。
     """
     np, least_squares = _numeric()
     if not isinstance(geometry,GeometryResult):
         raise TypeError("TCA需要已计算的GeometryResult")
     p,w=[build_spherical_tooth_surface(geometry,m) for m in ("pinion","wheel")]
+    if cad_models is not None:
+        from .straight_cad import StraightCadModel
+        for surface in (p, w):
+            model = cad_models.get(surface.member) if isinstance(cad_models, dict) else None
+            if not isinstance(model, StraightCadModel) or model.surface != surface:
+                raise ValueError("相切计算需要与宏观几何一致的小轮和大轮直齿实体")
     straight_pair_frames(geometry,driving_angle_rad,0.,tooth_offset=tooth_offset,flank=flank)
     if isinstance(contact_line_samples,bool) or not isinstance(contact_line_samples,int) or not 2<=contact_line_samples<=501:
         raise ValueError("接触线采样数须为2至501的整数")
@@ -111,13 +118,31 @@ def solve_straight_tca(geometry, driving_angle_rad, *, tooth_offset=0, flank="ri
         lower,upper=cone_distance_bounds_m
         if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in (lower,upper)) or not 0<lower<upper:
             raise ValueError("球面锥距须满足0<下界<上界，单位m")
+    back_cones = cad_models is not None and any(cad_models[m].settings.use_back_cones for m in ("pinion", "wheel"))
+    if back_cones:
+        # 同一世界点的球半径相同，两轮各自的节锥母线坐标通常不同。
+        intervals = []
+        for surface, theta in ((p, fit.x[0]), (w, fit.x[1])):
+            model = cad_models[surface.member]
+            span = model.working_radii(float(theta))
+            if span is None:
+                intervals = []
+                break
+            intervals.append(span)
+        if intervals:
+            if cone_distance_bounds_m is not None:
+                intervals.append((lower, upper))
+            lower, upper = max(a for a, b in intervals), min(b for a, b in intervals)
+        else:
+            lower = upper
     line=[]
-    for r in np.linspace(lower,upper,contact_line_samples):
+    for r in np.linspace(lower,upper,contact_line_samples) if upper > lower else ():
         within=True
         for surface,delta in ((p,fit.x[0]),(w,fit.x[1])):
-            # 默认球面端界与CAD轴向端界不同；显式CAD边界由调用者给定。
+            if back_cones and cad_models[surface.member].settings.use_back_cones:
+                continue
             try:
-                if cone_distance_bounds_m is None:
+                if cone_distance_bounds_m is None and not back_cones:
                     lo,hi=surface.profile_bounds(float(r))
                 else:
                     root=surface._boundary_polar_angle(float(r),surface.mean_dedendum_m,surface.dedendum_taper_angle_rad,-1)

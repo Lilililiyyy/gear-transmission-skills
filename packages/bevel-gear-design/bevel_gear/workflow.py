@@ -239,7 +239,8 @@ def analyze_bevel_case(case, directory, *, through='ltca', include_fields=False,
         solver_tca = lambda angle, offset: pair.tca(angle, prepared=prepared_tca, tooth_offset=offset)
     else:
         models = pair.build_models(case['cad']['pinion'], case['cad']['wheel'], full_gears=True)
-        solver_tca = lambda angle, offset: _straight_tca_record(pair.tca(angle, tooth_offset=offset))
+        solver_tca = lambda angle, offset: _straight_tca_record(
+            pair.tca(angle, tooth_offset=offset, cad_models=models))
     from .cad_import import ImportedCadModel, export_model_step, export_model_brep, triangulate_imported_model
     cad_dir = directory / 'cad'
     for member, model in models.items():
