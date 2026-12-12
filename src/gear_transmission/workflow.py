@@ -12,6 +12,7 @@ from gear_contact.io import write_json
 
 from . import __version__
 from .protocol import prepare_request, read_json
+from .shaft_results import export_shaft_nodes
 
 
 def sha256(path):
@@ -123,6 +124,8 @@ def run_request(request, output, *, plots=False):
         for index, (design, point, result) in enumerate(results, 1):
             relative = f'cases/case_{index:03d}'
             export_result(result, output / relative)
+            if 'shaft_system' in result.inputs:
+                export_shaft_nodes(result, output / relative / 'shaft_nodes.csv')
             manifest['cases'].append({'directory': relative, 'design': design, 'operating_point': point,
                                       'summary': result.summary,
                                       'selected_pressure_pa': selected_pressures.get((design, point), result.summary['max_pressure_pa'])})

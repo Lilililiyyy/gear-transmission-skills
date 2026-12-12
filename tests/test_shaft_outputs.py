@@ -1,4 +1,5 @@
 """工作流回归：单一轴向定位支承的位移、反力和接触分配。"""
+import csv
 import os
 from pathlib import Path
 import tempfile
@@ -18,6 +19,32 @@ class ShaftOutputTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name)
         self.request = read_json(ROOT / 'skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json')
+
+    def test_shaft_csv_uses_node_indices_and_preserves_reactions(self):
+        self.request['case']['shaft_system']['wheel']['bearings'].reverse()
+        output = self.directory / 'shaft'
+        run = run_request(self.request, output)
+        folder = output / 'cases/case_001'
+        self.assertIn('cases/case_001/shaft_nodes.csv', run['artifacts'])
+        with (folder / 'shaft_nodes.csv').open(encoding='utf-8-sig', newline='') as stream:
+            rows = list(csv.DictReader(stream))
+        diagnostics = read_json(folder / 'diagnostics.json')['elasticity']
+        self.assertEqual(len(rows), len(diagnostics) * 6)
+        for row in rows:
+            i, node = int(row['phase_index']), int(row['node'])
+            shaft = diagnostics[i]['shaft_bearing'][row['member']]
+            self.assertEqual(float(row['position_m']), shaft['node_positions_m'][node])
+            for prefix, unit, name in [('u', 'm', 'translation_m'), ('r', 'rad', 'rotation_rad')]:
+                self.assertEqual([float(row[f'{prefix}{a}_{unit}']) for a in 'xyz'], shaft[name][node])
+            force = [row[f'f{a}_n'] for a in 'xyz']
+            if node in shaft['bearing_nodes']:
+                j = shaft['bearing_nodes'].index(node)
+                self.assertEqual(list(map(float, force)), shaft['bearing_reactions_n'][j])
+            else:
+                self.assertEqual(force, ['', '', ''])
+        del self.request['case']['shaft_system']
+        plain = run_request(self.request, self.directory / 'plain')
+        self.assertNotIn('cases/case_001/shaft_nodes.csv', plain['artifacts'])
 
     def test_locating_bearing_stiffness(self):
         # 此案例仅有一个轴向定位点。刚度加倍应使其轴向沉降减半，轴向合力不变。
