@@ -12,7 +12,8 @@ from gear_contact.iso_contact import ISOContactSettings
 from gear_contact.extended_contact import ExtendedContactSettings
 
 SCHEMA = 'gear_ltca_request_v1'
-UNITS = {'_mm': ('_m', 1e-3), '_um': ('_m', 1e-6), '_deg': ('_rad', math.pi / 180),
+UNITS = {'_n_per_mm': ('_n_per_m', 1e3), '_n_per_um': ('_n_per_m', 1e6),
+         '_mm': ('_m', 1e-3), '_um': ('_m', 1e-6), '_deg': ('_rad', math.pi / 180),
          '_gpa': ('_pa', 1e9), '_mpa': ('_pa', 1e6)}
 
 

@@ -84,6 +84,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(replay['passed'])
         self.assertTrue(replay['study_equal'])
 
+    def test_bearing_stiffness_units_and_duplicates(self):
+        request = read_json(ASSETS / 'shaft_bearing_case.json')
+        bearing = request['case']['shaft_system']['pinion']['bearings'][0]
+        expected = prepare_request(request)['kwargs']['shaft_system']
+        values = bearing.pop('stiffness_n_per_m')
+        for unit, divisor in [('mm', 1000), ('um', 1000000)]:
+            key = 'stiffness_n_per_' + unit
+            bearing[key] = [value / divisor for value in values]
+            prepared = prepare_request(request)
+            self.assertEqual(prepared['kwargs']['shaft_system'], expected)
+            self.assertEqual(prepared['conversions'][0]['factor'], divisor)
+            bearing.pop(key)
+        bearing.update(stiffness_n_per_m=values, stiffness_n_per_mm=[200000, 200000, 120000])
+        with self.assertRaisesRegex(ValueError, '重复指定'):
+            prepare_request(request)
+
     def test_shaft_case_matches_kernel_and_replays(self):
         request = read_json(ASSETS / 'shaft_bearing_case.json')
         request['case'].update(phases=4, strips=5)
