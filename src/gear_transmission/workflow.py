@@ -213,8 +213,14 @@ def replay_run(directory, output, *, plots=False):
         raise ValueError('复算目录与原结果目录不能互相包含')
     # 原案例在 --plots 时同时计算三个敏感性方案；复算须保留相同求解集合。
     native = reference.get('workflow_kind') == 'cylindrical_case_v1'
-    current = run_request(read_json(directory / 'request.json'), output,
-                          plots=plots or (native and reference['plots']))
+    request = read_json(directory / 'request.json')
+    if native:
+        from .case_workflow import run_case_request
+        full_plots = reference['plots'] and reference.get('plot_scope') != 'main_only'
+        current = run_case_request(request, output, plots=plots or full_plots,
+                                   main_plots_only=plots and not full_plots)
+    else:
+        current = run_request(request, output, plots=plots)
     records = []
     if len(current['cases']) != len(reference['cases']):
         raise ValueError('复算求解数量与原记录不同')

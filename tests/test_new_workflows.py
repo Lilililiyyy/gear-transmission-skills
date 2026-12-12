@@ -60,6 +60,16 @@ class NewWorkflowTests(unittest.TestCase):
         self.assertTrue(replay['passed'])
         self.assertTrue(replay['strength_equal'])
 
+    def test_replay_with_figures_preserves_main_case_only(self):
+        request = read_json(snapshot_root()/'examples/helical_18_77_case.json')
+        request['analysis'].update(phases=4, strips=5)
+        run_request(request, self.directory/'case')
+        replay = replay_run(self.directory/'case', self.directory/'plots', plots=True)
+        self.assertTrue(replay['passed'])
+        self.assertEqual(len(replay['cases']), 1)
+        self.assertTrue((self.directory/'plots/plots/07_project_contact_pass.png').is_file())
+        self.assertTrue(replay_run(self.directory/'plots', self.directory/'again')['passed'])
+
     def test_endpoint_pass_samples_are_original_values_and_flags(self):
         result = self.result(extended=True)
         data = contact_pass_data(result)

@@ -32,7 +32,7 @@ def prepare_case_request(request):
             'conversions': [], 'solve_count': 1}
 
 
-def run_case_request(request, output, *, plots=False):
+def run_case_request(request, output, *, plots=False, main_plots_only=False):
     """案例协议保持上游 SI 字段；强度因子和材料应力限均为显式输入。"""
     from .workflow import artifact_hashes, identity
     before = identity()
@@ -52,7 +52,7 @@ def run_case_request(request, output, *, plots=False):
             write_json(case_path, request)
             command = [sys.executable, '-B', str(snapshot_root()/'examples/run_cylindrical_workflow.py'),
                        str(case_path), '--output', str(output)]
-            if plots:
+            if plots and not main_plots_only:
                 command.append('--plots')
             process = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
                                      env={**os.environ, 'PYTHONUTF8': '1', 'PYTHONDONTWRITEBYTECODE': '1'})
@@ -60,7 +60,13 @@ def run_case_request(request, output, *, plots=False):
         if process.returncode:
             raise RuntimeError('独立案例入口执行失败，详情见 workflow.log：'+process.stderr[-1200:])
         summary = read_json(output/'workflow_summary.json')
-        if plots:
+        if plots and main_plots_only:
+            # 原入口的 --plots 会追加敏感性求解。单工况复算仅绘制本次重新求解的主工况。
+            from gear_contact.contact_display import load_plot_result
+            from .plotting import plot_result
+            manifest['plot_scope'] = 'main_only'
+            manifest['plot_definitions'] = plot_result(load_plot_result(output/'ltca'), output/'plots')
+        elif plots:
             from gear_ltca_snapshot.examples.case_geometry_plotting import plot_case_geometry
             summary['geometry_figures'] = plot_case_geometry(prepared['pair'], output,
                 modification_pinion=prepared['kwargs']['modification_pinion'],
@@ -86,7 +92,8 @@ def run_case_request(request, output, *, plots=False):
                 '直接调用随库保留的独立项目案例入口；所有本项目响应均重新计算。', '',
                 f"案例：{request['label']}。主工况 TE 峰峰值：{summary['ltca_summary']['te_peak_to_peak_m']*1e6:.8g} μm。", '',
                 '完整图表、几何／显式因子强度对比及限制见 workflow_summary.json；原始 LTCA 数据见 ltca/。',
-                '启用图表时，06 文件为原入口固定的附加失准／鼓形敏感性案例，不表示自动优化。', '',
+                '主工况复算图见 plots/。' if main_plots_only else
+                '如生成 06 图，该图为附加失准／鼓形敏感性案例。', '',
                 '标准强度使用输入的评级因子及材料应力限；没有独立预测完整标准因子或材料寿命链。',
                 'MASTA 资源仅用于已绑定案例对标，不作为求解响应；接触图为显示后处理，不是完整二维接触求解。',
                 '几何与显式因子强度对比、LTCA 响应精度、数值复算及物理验证分别记录。', '',
