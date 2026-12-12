@@ -4,167 +4,247 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/) [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE) [![GitHub Release](https://img.shields.io/github/v/release/Lilililiyyy/gear-transmission-skills)](https://github.com/Lilililiyyy/gear-transmission-skills/releases)
 
-齿轮传动设计的 Agent Skills 库，通过自然语言调用独立计算内核，完成参数分析、方案比较和结果复算。
+用自然语言调用本地 Python 求解器，分析**圆柱齿轮的承载接触与轴系变形**，或校核**直齿、弧齿锥齿轮的几何、强度与接触**。每个案例都能保存输入、报告和原始数据，再从输入独立复算。
 
-## 目录
+[功能模块](#功能模块) · [可用技能](#可用技能) · [安装](#安装) · [工程案例](#使用) · [输出与验证](#输出与验证) · [文档与开发](#文档与开发) · [更新记录](#更新记录)
 
-- [可用技能](#可用技能)
-- [安装](#安装)
-- [使用](#使用)
-- [输出与验证](#输出与验证)
-- [文档与开发](#文档与开发)
-- [更新记录](#更新记录)
+![28/56 直齿轮在 80 N·m、12 μm 失准下的整齿接触压力包络，从左至右为 0、8、12 μm 齿向鼓形](docs/readme/crown-80.png)
+
+**齿向鼓形能同时降低峰压和传动误差吗？** 在上图的 80 N·m、12 μm 失准工况下，鼓形从 0 增至 8 μm，峰压从 **1,004.3 降至 878.5 MPa**，法向传动误差（TE）峰峰值却从 **2.900 增至 3.089 μm**。[查看三个载荷下的比较方法](#c01)
+
+## 功能模块
+
+| 设计任务 | 可获得的结果 | 运行示例 |
+| --- | --- | --- |
+| 圆柱齿轮承载接触分析（LTCA） | 齿面载荷分布、瞬时压力带、整齿压力包络、法向 TE 和啮合刚度 | [单工况](#单工况) · [18/77 斜齿](#c03) |
+| 比较修形与失准 | 同一色标下的接触图、各载荷的峰压与 TE、给定候选中的非支配方案 | [C01 齿向鼓形](#c01) |
+| 耦合阶梯轴与线性轴承 | 计入轴系柔度后的齿面载荷，以及逐相位节点位移、转角和轴承反力 | [C02 轴系响应](#c02) |
+| 复算圆柱齿轮强度 | 用给定评级因子和材料限值复算 ISO 6336:2006 应力，与同工况参照值逐项比较 | [C03 完整案例](#c03) |
+| 校核锥齿轮几何与强度 | 节锥与齿部尺寸、三向啮合力、接触及两轮齿根应力、安全系数 | [C04 弧齿强度](#c04) |
+| 生成锥齿轮实体并检查无载接触（TCA） | 单轮与装配 STEP、单轮 BREP、首触位置和无载 TE | [C05 直齿装配](#c05) |
+| 锥齿轮承载接触分析 | 节点有限元求解的齿对分载、受载 TE、从动轴切线扭转刚度及接触面片 | [C05 承载接触](#c05) |
 
 ## 可用技能
 
 <!-- skills:start -->
 
-| Skill                                                                  | 主要能力                                                                            | 内核版本 | 独立计算项目                                                                  |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------- |
-| [cylindrical-gear-analysis](skills/cylindrical-gear-analysis/SKILL.md) | 圆柱齿轮 LTCA、修形／失准比较、阶梯轴与线性轴承耦合、接触图、显式因子标准强度复算 | 0.4.0 | [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) |
-| [bevel-gear-design](skills/bevel-gear-design/SKILL.md) | 零偏置直齿／弧齿的几何、啮合力、名义强度及分阶段CAD／TCA／节点FE-LTCA，结果独立复算 | 0.10.0 | [Bevel Gear Design](https://github.com/Lilililiyyy/Bevel-Gear-Design) |
+| Skill | 适用齿轮 | 内核版本 | 独立计算项目 |
+| --- | --- | --- | --- |
+| [cylindrical-gear-analysis](skills/cylindrical-gear-analysis/SKILL.md) | 直齿、斜齿圆柱齿轮，内啮合或外啮合 | 0.4.0 | [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) |
+| [bevel-gear-design](skills/bevel-gear-design/SKILL.md) | 零偏置相交轴直齿、弧齿锥齿轮 | 0.10.0 | [Bevel Gear Design](https://github.com/Lilililiyyy/Bevel-Gear-Design) |
 <!-- skills:end -->
+
+两套计算内核均随库提供，无需重复安装独立项目。默认安装支持 C01–C04 的计算与绘图。C05 的 CAD、TCA 和有限元计算需要[额外依赖](#c05)。当前锥齿轮入口不覆盖准双曲面齿轮。
 
 ## 安装
 
 ### 通过智能体安装
 
-向可执行本地命令的 Codex 发送：
+在装有 Git 和 Python 3.10 或 3.11 的电脑上，把下面的请求发给可以执行本地命令的 Codex。
 
 ```text
-请从这个仓库安装 Codex skills：
-https://github.com/Lilililiyyy/gear-transmission-skills.git
-
-请 clone 到稳定的本地目录，然后运行 scripts/update-codex-skills.sh --pull。
-Windows PowerShell 请使用等价入口 .\scripts\update-codex-skills.ps1 --pull。
-安装后用同一入口运行 --check 验证。
-请保留 skills/ 下的完整技能目录，不要只复制 SKILL.md，也不要删除本地仓库。
-最后使用脚本返回的 Python 解释器运行随附单工况（含图表）并独立复算，返回报告路径与结论。
+请从 https://github.com/Lilililiyyy/gear-transmission-skills.git 安装两个 Codex Skills。
+将仓库克隆到固定目录，已有检出则复用。进入仓库后运行
+bash scripts/update-codex-skills.sh --pull
+Windows PowerShell 改用 .\scripts\update-codex-skills.ps1 --pull
+再用同一入口运行 --check。保留仓库和 skills/ 下的完整技能目录。
+用安装器返回的 Python 运行 single_case.json，带图并独立复算。
+返回解释器路径、报告路径和 replay.json 中的 passed。
 ```
 
-脚本配置项目 `.venv`，安装计算与绘图依赖，并将完整 Skill 同步至 `~/.agents/skills/`。需要 Python 3.10／3.11 和 Git；`--pull` 只接受干净工作区的快进更新，`--check` 只读校验资源、导入路径和内核哈希，不执行求解。保留本地仓库用于后续计算与更新。
-
-### 命令行安装
-
-macOS／Linux 或 Git Bash：
+<details>
+<summary>通过命令行安装或更新 Codex Skills</summary>
 
 ```bash
 git clone https://github.com/Lilililiyyy/gear-transmission-skills.git
 cd gear-transmission-skills
-bash scripts/update-codex-skills.sh --pull
-bash scripts/update-codex-skills.sh --check
 ```
 
-Windows PowerShell：
+**Windows PowerShell**
 
 ```powershell
-git clone https://github.com/Lilililiyyy/gear-transmission-skills.git
-cd gear-transmission-skills
 .\scripts\update-codex-skills.ps1 --pull
 .\scripts\update-codex-skills.ps1 --check
 ```
 
-后续更新：在同一检出目录重新运行 `--pull`，再运行 `--check`。自定义目录、已有环境与其他宿主见[安装指南](docs/installation.md)。
-
-### 手动安装
-
-在 Python 3.10／3.11 虚拟环境中，于项目根目录执行：
+**macOS、Linux 或 Git Bash**
 
 ```bash
-python -m pip install -c constraints.txt -e ".[plots]"
+bash scripts/update-codex-skills.sh --pull
+bash scripts/update-codex-skills.sh --check
 ```
 
-随后注册 `skills/` 下所需的完整技能目录。默认安装器同时注册圆柱与锥齿轮技能；锥齿轮显式调用为 `$bevel-gear-design`：
+脚本创建项目 `.venv`，将完整技能同步到 `~/.agents/skills/`。后续在同一仓库重复对应的两条命令即可。`--pull` 要求工作区干净且可快进。`--check` 核对安装与内核文件，实际求解用下方示例。
 
-| 智能体      | 注册方式                               | 显式调用                     |
-| ----------- | -------------------------------------- | ---------------------------- |
-| Codex       | 用户级 `~/.agents/skills/`             | `$cylindrical-gear-analysis` |
-| Claude Code | 用户级 `~/.claude/skills/`             | `/cylindrical-gear-analysis` |
-| WorkBuddy   | 技能管理界面导入本地技能包，并启用     | 自然语言点名                 |
-| Cursor      | 可通过 `npx skills` 选择 `cursor` 目标 | 自然语言点名或技能选择器     |
+</details>
 
-平台命令、可选的 Skills CLI 和 WorkBuddy 接入说明见 [安装指南](docs/installation.md)。技能注册与 Python 环境安装均须完成。
+**Claude Code、WorkBuddy 和 Cursor** 可在项目虚拟环境中运行 `python -m pip install -c constraints.txt -e ".[plots]"`，再按[安装指南](docs/installation.md#宿主注册)注册所需的完整 Skill 目录。Claude Code 使用 `~/.claude/skills/`，WorkBuddy 导入本地技能包并启用，Cursor 可用 Skills CLI 注册。
 
 ## 使用
 
-可以直接描述工况和设计目标：
+### 单工况
 
-```text
-请使用 cylindrical-gear-analysis 分析外啮合直齿轮：28/56 齿，法向模数 2.5 mm，
-齿宽 25 mm，压力角 20°，两轮 E=210 GPa、ν=0.3，失准 12 μm。
-比较小轮 0、8、12 μm 齿向鼓形在 20、80、120 N·m 下的 TE 与压力。
-采用 coupled 模型与局部压陷，32 相位、21 条带；列出其余默认值。
-保存报告、图表与原始数据，并独立复算。
-```
+在 Codex 中用 `$cylindrical-gear-analysis` 或 `$bevel-gear-design` 点名技能，在 Claude Code 中用 `/` 前缀。也可直接发送下面的任务。换成自己的齿轮副时，给出齿数、模数、齿宽、压力角、螺旋角及旋向、材料、扭矩与修形参数，注明单位。
 
-也可在已安装环境中直接运行案例：
+> 使用 cylindrical-gear-analysis 运行随附的单工况示例。给出峰压和法向 TE 峰峰值，分别展示瞬时压力带与整齿压力包络。保存报告和原始数组，独立复算后告诉我是否通过。
+
+命令行示例均在仓库根目录执行，`python` 指安装器返回的解释器或已激活的项目环境。每次运行和复算都要指定新目录。
 
 ```bash
-python -m gear_transmission run skills/cylindrical-gear-analysis/assets/single_case.json --output output/example --plots
-python -m gear_transmission replay output/example --output output/example_replay
+python -m gear_transmission run skills/cylindrical-gear-analysis/assets/single_case.json --output output/single --plots
+python -m gear_transmission replay output/single --output output/single-replay
 ```
 
-输出目录须为新目录。随附输入：[单工况](skills/cylindrical-gear-analysis/assets/single_case.json) · [多工况修形比较](skills/cylindrical-gear-analysis/assets/crown_study.json)。
+[单工况输入](skills/cylindrical-gear-analysis/assets/single_case.json)含 8 μm 齿向鼓形和 6 μm 齿顶修缘。下方 C01 单独比较鼓形，两个案例的结果应分开看。
 
-Skills v0.7.0 已包含独立求解器 v0.4.0 的内核。两边的 28/56 齿、80 N·m 轴系案例输入相同，Skills 仅在外层增加 `schema` 与 `case` 请求包装。已安装 Skills v0.7.0 的用户，将上述 `run` 命令的输入替换为 `skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json` 即可运行，并沿用 `replay` 复算，无需重复安装独立包。[轴系耦合示例](skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json) · [Cylindrical-Gear-LTCA v0.4.0 正式发布](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA/releases/tag/v0.4.0)
+<a name="c01"></a>
 
-从 v0.8.0 起，轴系算例的 `report.md` 列出两根轴各自的位移、转角和轴承反力峰值。用表中的轴名、相位序号和节点号查找 `cases/case_001/shaft_nodes.csv` 对应行，即可查看带符号的分量。无轴承节点的反力留空。
+### C01 · 28/56 直齿轮的齿向鼓形比较
 
-多方案的标准接触比较图位于 `plots/point_NNN/07_contact_pass_comparison.png`。已有结果可按新版显示规则重绘：
+> 使用 cylindrical-gear-analysis 运行 crown_study.json。比较 20、80、120 N·m 下的三个鼓形方案，指出哪个方案峰压最低、哪个方案传动误差波动最小。给出同色标接触图并复算。
+
+[案例输入](skills/cylindrical-gear-analysis/assets/crown_study.json)固定全齿宽法向失准 12 μm，采用 32 个相位、21 条带。下表列出每个载荷下的 **条带中心峰压（MPa）／法向 TE 峰峰值（μm）**。
+
+| 小轮齿向鼓形 | 20 N·m | 80 N·m | 120 N·m |
+| ---: | ---: | ---: | ---: |
+| 0 μm | 712.3 / 1.524 | 1,004.3 / 2.900 | 1,121.5 / 3.708 |
+| 8 μm | 535.0 / 1.129 | 878.5 / 3.089 | 1,022.4 / 4.139 |
+| 12 μm | 572.9 / 1.286 | 913.6 / 3.168 | 1,057.5 / 4.272 |
+
+三个载荷下，8 μm 方案的峰压都最低。20 N·m 时它的 TE 波动也最小，80 和 120 N·m 时则是无鼓形方案的 TE 波动最小。首图显示一个轮齿通过啮合区时各点的最大压力，不能把整个着色区当作同一时刻的承载面积。
+
+<details>
+<summary>复现 9 次求解和首页接触图</summary>
 
 ```bash
-python -m gear_transmission plot output/example --output output/example_replot
+python -m gear_transmission run skills/cylindrical-gear-analysis/assets/crown_study.json --output output/crown --plots
+python -m gear_transmission replay output/crown --output output/crown-replay
 ```
 
-该命令校验原文件、读取原数组并生成新图，`plot.json` 明确记录未重新求解；原图和原结果保留。显示范围采用两轮实际啮合区，不能将非啮合齿根误判为漏算，或通过补压把偏载斑点画成闭合椭圆。
+逐工况数据见 `study.json`，首图见 `plots/point_002/07_contact_pass_comparison.png`。在给定候选中，按最坏工况峰压与 TE 峰峰值筛选，0 和 8 μm 均为非支配方案。
 
-复现独立项目新版 **18/77 斜齿轮完整案例及接触图**：
+</details>
+
+<a name="c02"></a>
+
+### C02 · 28/56 斜齿轮的轴系响应
+
+[轴系案例](skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json)在 80 N·m 下考虑两根阶梯轴与线性轴承。16 个相位共导出 96 行节点响应。下表括号内依次为节点号、相位序号，均从 0 开始。
+
+| 轴 | 位移峰值（μm） | 转角峰值（mrad） | 轴承反力峰值（N） |
+| --- | ---: | ---: | ---: |
+| 小轮轴 | 42.263（2，9） | 1.269（2，9） | 3,560.09（1，9） |
+| 大轮轴 | 8.390（1，9） | 0.680（0，9） | 1,744.63（2，14） |
+
+<details>
+<summary>运行轴系案例并定位峰值</summary>
 
 ```bash
-python -m gear_transmission case --output output/helical_18_77 --plots
-python -m gear_transmission replay output/helical_18_77 --output output/helical_18_77_replay
+python -m gear_transmission run skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json --output output/shaft
+python -m gear_transmission replay output/shaft --output output/shaft-replay
 ```
 
-自然语言也可直接要求：“使用 cylindrical-gear-analysis 复现新版 18/77 完整案例，生成整齿接触压力、三周期响应、同相位压力带及显式因子强度对比，并独立复算。”
+按 `report.md` 的轴名、节点号和相位序号查 `cases/case_001/shaft_nodes.csv`。表中峰值为三分量向量的模，CSV 保留带符号的分量。无轴承节点的反力留空。
 
-普通 `run --plots` 同样输出新版几何、三周期、瞬时压力带与整齿通过程图，采用用户实际输入；随附 MASTA 参照只在完整案例中用于对标。强度使用显式输入的评级因子及材料应力限。图义、目录及适用范围见[新版工作流](skills/cylindrical-gear-analysis/references/new-workflow.md)。
+Skills 自 v0.7.0 起已包含 [Cylindrical-Gear-LTCA v0.4.0](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA/releases/tag/v0.4.0)。两边的轴系示例计算输入相同，Skills 仅在外层增加 `schema` 与 `case` 请求包装。
 
-锥齿轮可以从实际几何与强度计算开始：
+</details>
 
-```text
-使用 bevel-gear-design 校核随附17/47弧齿锥齿轮示例，计算几何、啮合力和名义强度。
-明确示例中的材料应力限与制造假设，保存图表和原始结果，并独立复算。
+<a name="c03"></a>
+
+### C03 · 18/77 斜齿轮的强度与接触对标
+
+[完整案例](packages/cylindrical-gear-ltca/examples/helical_18_77_case.json)在 100% 载荷下复算了 12 项几何量和 14 项强度量，均在随附 MASTA 参照的容差内。主工况的法向 TE 峰峰值为 **0.0341 μm**。强度计算采用案例给定的评级因子和材料应力限。
+
+| 同相位、同齿对的瞬时压力带 | 承载 TE、刚度、峰压及总法向载荷 |
+| :---: | :---: |
+| ![上为 MASTA 参照，下为本项目计算的瞬时接触压力](docs/readme/helical-band.png) | ![参照与计算曲线叠加，同一稳态周期原样重复三次](docs/readme/helical-cycle.png) |
+
+左图固定一个相位和一对轮齿，沿接触线的长度用 mm，垂直方向的半宽用 μm。右图将同一稳态周期重复显示三次。两图均可点击查看原图。
+
+<details>
+<summary>复现主工况、三个敏感性方案与对标图</summary>
+
+```bash
+python -m gear_transmission case --output output/helical --plots
+python -m gear_transmission replay output/helical --output output/helical-replay
 ```
+
+查看 `workflow_summary.json`、`strength.json`、`ltca/` 和 `sensitivity/`。[完整工作流说明](skills/cylindrical-gear-analysis/references/new-workflow.md)列出了各图的数据定义。自定义工况使用 `run`，随附参照只适用于对应案例。
+
+</details>
+
+<a name="c04"></a>
+
+### C04 · 17/47 弧齿锥齿轮的啮合力与名义强度
+
+> 使用 bevel-gear-design 计算随附的 17/47 弧齿锥齿轮案例，给出三向啮合力和接触、齿根安全系数。分别说明设计目标是否达到、参照数据是否匹配，再独立复算。
+
+[案例](skills/bevel-gear-design/assets/spiral_17_47_case.json)的小轮扭矩幅值为 64 N·m，转速为 1,500 r/min。小轮切向力为 **2,214.53 N**。接触、小轮齿根、大轮齿根的安全系数分别为 **1.976、2.418、2.060**，均达到本例给定下限。名义几何与强度的 [129 项参照数据](skills/bevel-gear-design/assets/spiral_17_47_reference.json)全部在容差内。
+
+| 节锥、尺寸与两轮啮合力 | 应力对比、相对差及安全系数 |
+| :---: | :---: |
+| ![节锥、关键尺寸和切向、径向、轴向啮合力](docs/readme/spiral-forces.png) | ![与 MASTA 参照的应力差以及各安全系数和目标下限](docs/readme/spiral-strength.png) |
+
+<details>
+<summary>校验输入、计算名义强度并复算</summary>
 
 ```bash
 python -m gear_transmission.bevel_cli check skills/bevel-gear-design/assets/spiral_17_47_case.json
-python -m gear_transmission.bevel_cli run skills/bevel-gear-design/assets/spiral_17_47_case.json --output output/bevel --plots --reference skills/bevel-gear-design/assets/spiral_17_47_reference.json
-python -m gear_transmission.bevel_cli replay output/bevel --output output/bevel_replay
+python -m gear_transmission.bevel_cli run skills/bevel-gear-design/assets/spiral_17_47_case.json --output output/spiral --plots --reference skills/bevel-gear-design/assets/spiral_17_47_reference.json
+python -m gear_transmission.bevel_cli replay output/spiral --output output/spiral-replay
 ```
 
-锥齿轮 `--through geometry/strength/cad/tca/ltca` 默认到strength；CAD与接触另装 `python -m pip install -e ".[bevel-contact,plots]"`。统一LTCA保持节点FE路线；原生分布牵引FE和局部半解析API的适用范围、原始场及复算边界见[锥齿轮运行说明](skills/bevel-gear-design/references/runtime.md)。准双曲面与整机寿命不在当前流程内。
+默认计算到 `strength`。复制案例时保留两份制造文件与 `request_file` 的相对路径。更改工况后移除 `--reference` 及其路径。未提供参照时，`reference_comparison` 为 `null`。
 
-需要查看承载接触诊断图时，给锥齿轮 `run` 命令加上 `--through ltca --contact-diagnostics`，并指定新输出目录。该选项会启用绘图。可生成的图和省略原因见 `figures/zh/manifest.json`。请分别核对计算完成阶段、设计应力目标和外部参照对比结果。
+</details>
+
+<a name="c05"></a>
+
+### C05 · 16/32 直齿锥齿轮的三维装配与承载接触
+
+[直齿案例](skills/bevel-gear-design/assets/straight_16_32_case.json)的小轮扭矩为 40 N·m。从 −11.25° 到 +11.25°，节点有限元在 **9 个采样位置**均达到求解器的收敛条件。从动轴切线扭转刚度为 **265.2–368.3 kN·m/rad**。模型固定两轮孔壁，不包含 C02 的轴与轴承柔度。局部峰压和周期响应仍需验证网格与相位收敛性。
+
+| 轮坯、工作面与齿根连接 | 无载首触与传动误差 |
+| :---: | :---: |
+| ![16/32 直齿锥齿轮装配、球面渐开线工作面与工程齿根连接](docs/readme/straight-geometry.png) | ![无载相切分支、首触包络及相切位置](docs/readme/straight-tca.png) |
+
+<details>
+<summary>安装可选依赖并分阶段运行</summary>
+
+```bash
+python -m pip install -e ".[bevel-contact,plots]"
+python -m gear_transmission.bevel_cli run skills/bevel-gear-design/assets/straight_16_32_case.json --through tca --plots --output output/straight-tca
+python -m gear_transmission.bevel_cli run skills/bevel-gear-design/assets/straight_16_32_case.json --through ltca --output output/straight
+python -m gear_transmission.bevel_cli replay output/straight --output output/straight-replay
+```
+
+第一条计算命令生成上图与装配文件 `output/straight-tca/calculation/cad/pair.step`。只需实体时可改用 `--through cad`。第二条计算命令从原输入独立运行至 LTCA，逐相位结果见 `output/straight/calculation/workflow.json` 中的 `ltca.results`。
+
+</details>
+
+> [!IMPORTANT]
+> v0.8.0 在此 9 相位案例上启用 `--through ltca --plots` 或 `--contact-diagnostics` 时，可能因总 TE 与分量之和的校验失败而中止绘图。上例将无载绘图与承载求解分开。图中显示的是无载相切位置，承载结果请读数值文件。
 
 ## 输出与验证
 
-- `report.md`：主要指标、方案权衡与模型范围。
-- `run.json` 与 `cases/`：输入、代码身份、原始数组和求解诊断。
-- `replay.json`：重新求解后的输入、汇总量与全数组比较。
+| 要确认的内容 | 查看位置 |
+| --- | --- |
+| 计算是否完成、使用了哪些输入 | 原结果目录的 `run.json` 和 `report.md`。先确认 `status=completed` |
+| 圆柱齿轮的载荷和压力从哪里来 | 常规工况的 `cases/case_NNN/arrays.npz` 和 `diagnostics.json`。只重绘时用 `python -m gear_transmission plot output/single --output output/redraw` |
+| 锥齿轮达到哪个阶段、强度是否达标 | `calculation/workflow.json` 中的 `completed_stages` 与 `strength_assessment`。标准接触应力与 LTCA 局部压力要分开解读 |
+| 能否从原输入重现结果 | 复算目录的 `replay.json`。检查 `passed` 和差异记录 |
 
-完整 `case` 另存 `workflow_summary.json`、`strength.json`、`ltca/` 与 `sensitivity/`；所有结果以 `run.json.cases` 登记的目录为准。
+> [!NOTE]
+> `replay` 会检查原文件、代码和数值环境，再从输入重新求解。通过代表本次结果在该环境下可复现。网格收敛、实物试验与寿命评估需要各自的验证依据。
 
 ## 文档与开发
 
-- [安装指南](docs/installation.md)：环境、宿主注册、自然语言安装与复算检查。
-
-- [开发说明](docs/development.md)：目录职责、内核快照与新增 Skill 的约定。
-
-- [输入契约](skills/cylindrical-gear-analysis/references/input-contract.md) · [结果定义](skills/cylindrical-gear-analysis/references/results.md)。
-
-- [锥齿轮输入与单位](skills/bevel-gear-design/references/input-contract.md) · [结果与限制](skills/bevel-gear-design/references/results.md) · [来源映射](docs/bevel-source-map.json)。
-
-`skills/` 保存技能，`packages/` 保存内核快照，`src/gear_transmission/` 提供调用与复算。计算源码和原接口保持独立维护。
+| 用途 | 文档 |
+| --- | --- |
+| 安装与维护 | [安装指南](docs/installation.md) · [开发说明](docs/development.md) · [v0.8.0 验收记录](evaluations/skill-update-0.8.0.json) |
+| 圆柱齿轮 | [输入与单位](skills/cylindrical-gear-analysis/references/input-contract.md) · [结果定义](skills/cylindrical-gear-analysis/references/results.md) · [图表与完整案例](skills/cylindrical-gear-analysis/references/new-workflow.md) |
+| 锥齿轮 | [输入与阶段](skills/bevel-gear-design/references/input-contract.md) · [运行环境](skills/bevel-gear-design/references/runtime.md) · [结果与限制](skills/bevel-gear-design/references/results.md) · [来源映射](docs/bevel-source-map.json) |
 
 ## 许可与商业授权
 
