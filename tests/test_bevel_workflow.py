@@ -30,11 +30,24 @@ class BevelWorkflowTests(unittest.TestCase):
     def test_spiral_actual_strength_matches_bound_reference(self):
         case = load_bevel_case(ASSETS/'spiral_17_47_case.json')
         reference = read_json(ASSETS/'spiral_17_47_reference.json')
-        run_case(case, self.output/'run', reference=reference)
+        run = run_case(case, self.output/'run', reference=reference)
+        self.assertTrue(run['reference_comparison'])
         result = read_json(self.output/'run/calculation/workflow.json')
         self.assertTrue(result['masta_benchmark']['same_case_inputs'])
         self.assertTrue(result['masta_benchmark']['comparison_passed'])
         self.assertTrue(replay_run(self.output/'run', self.output/'replay')['passed'])
+
+    def test_unrated_and_over_limit_are_distinct_from_failed_execution(self):
+        case = load_bevel_case(ASSETS/'straight_16_32_case.json')
+        geometry = run_case(case, self.output/'geometry', through='geometry')
+        self.assertIsNone(geometry['design_meets_stress_targets'])
+        self.assertEqual(geometry['completed_stages'], ['geometry'])
+        case['stress_limits']['contact_stress_limit_pa'] = 1e6
+        run = run_case(case, self.output/'over-limit')
+        self.assertTrue(run['analysis_completed'])
+        self.assertFalse(run['design_meets_stress_targets'])
+        self.assertIsNone(run['reference_comparison'])
+        self.assertIn('设计应力目标未达到', (self.output/'over-limit/report.md').read_text(encoding='utf-8'))
 
     def test_hypoid_and_inconsistent_manufacturing_rejected(self):
         case = load_bevel_case(ASSETS/'spiral_17_47_case.json')

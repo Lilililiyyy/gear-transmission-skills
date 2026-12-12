@@ -122,12 +122,18 @@ def _files(directory):
 
 def _report(result, through):
     assessment = result.get('strength_assessment')
+    benchmark = result.get('masta_benchmark')
+    target = '未评级' if assessment is None else ('达到' if assessment['meets_all_targets'] else '未达到')
+    comparison = '未执行'
+    if benchmark is not None:
+        verdict = '通过' if benchmark['comparison_passed'] else '未通过'
+        comparison = f"{verdict}（匹配 {benchmark['matched_fields']}/{benchmark['compared_fields']} 项）"
     geometry = result['geometry']
     lines = [
         '# 锥齿轮设计分析结果', '',
         '实现性质：新写Skill适配；调用原字节保留的公开重建计算内核。', '',
         f"对象：{result['kind']}；请求阶段：{through}；实际阶段：{', '.join(result['completed_stages'])}。",
-        f"业务完成：{result['analysis_completed']}；设计应力目标：{None if assessment is None else assessment['meets_all_targets']}。", '',
+        f"计算完成。设计应力目标{target}。几何与名义强度对标{comparison}。", '',
         '| 主要量 | 数值 |', '|---|---:|',
         f"| 齿数比 z₂/z₁ | {geometry['ratio']:.8g} |",
         f"| 外端端面模数 / mm | {geometry['outer_transverse_module_m']*1000:.8g} |",
@@ -184,7 +190,10 @@ def run_case(case, output, *, through='strength', plots=False, reference=None, c
             if not figures['complete']:
                 raise ArithmeticError('部分图表未完成，详见figures/zh/manifest.json')
         (output/'report.md').write_text(_report(result, through), encoding='utf-8')
-        run.update(status='completed', analysis_completed=True)
+        run.update(status='completed', analysis_completed=True,
+                   completed_stages=result['completed_stages'],
+                   design_meets_stress_targets=result['quality'].get('design_meets_stress_targets'),
+                   reference_comparison=result.get('masta_benchmark', {}).get('comparison_passed'))
     except Exception as error:
         run.update(status='failed', error_type=type(error).__name__, message=str(error))
         raise

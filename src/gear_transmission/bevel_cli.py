@@ -34,7 +34,9 @@ def main(argv=None):
                 result = run_case(case, args.output, through=args.through, plots=args.plots,
                                   contact_diagnostics=args.contact_diagnostics,
                                   reference=read_json(args.reference) if args.reference else None)
-                result = {key: result[key] for key in ('status', 'through', 'analysis_completed')}
+                result = {key: result[key] for key in (
+                    'status', 'through', 'analysis_completed', 'completed_stages',
+                    'design_meets_stress_targets', 'reference_comparison')}
         else:
             result = replay_run(args.result, args.output, plots=args.plots,
                                 contact_diagnostics=args.contact_diagnostics)
