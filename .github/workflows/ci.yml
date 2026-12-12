@@ -33,6 +33,9 @@ jobs:
       - run: python -B scripts/update_codex_skills.py --check
       - run: ${{ matrix.runtime_python }} -B scripts/release.py --check --check-installed
       - run: ${{ matrix.runtime_python }} -m unittest discover -s tests -v
+      - name: 在仓库外验证 wheel 导入及两个内核的案例复算
+        if: runner.os == 'Linux' && matrix.python == '3.11'
+        run: ${{ matrix.runtime_python }} -B scripts/check_wheel.py
       - run: ${{ matrix.runtime_python }} -m gear_transmission check skills/cylindrical-gear-analysis/assets/single_case.json
       - run: ${{ matrix.runtime_python }} -m gear_transmission run skills/cylindrical-gear-analysis/assets/single_case.json --output output/single --plots
       - run: ${{ matrix.runtime_python }} -m gear_transmission replay output/single --output output/replay
