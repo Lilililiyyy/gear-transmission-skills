@@ -110,6 +110,8 @@ Output directories must be new. Bundled inputs: [single condition](skills/cylind
 
 Skills v0.7.0 already includes the standalone solver's v0.4.0 kernel. Both shaft-bearing examples use the same 28/56-tooth, 80 N·m inputs, with Skills adding only the outer `schema` and `case` request wrapper. Users with Skills v0.7.0 installed can replace the input in the `run` command above with `skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json`, then use `replay` as usual, without installing the standalone package again. [Shaft-bearing example](skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json) · [Cylindrical-Gear-LTCA v0.4.0 release](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA/releases/tag/v0.4.0)
 
+Starting with v0.8.0, `report.md` lists peak displacement, rotation and bearing reaction for each shaft. Match the member, phase index and node to a row in `cases/case_001/shaft_nodes.csv` to inspect signed components. Reaction fields are blank where no bearing is fitted.
+
 Standard study runs export common-scale contact comparisons to `plots/point_NNN/07_contact_pass_comparison.png`. To redraw an existing run:
 
 ```bash
@@ -128,6 +130,16 @@ python -m gear_transmission replay output/helical_18_77 --output output/helical_
 Or ask: “Use cylindrical-gear-analysis to reproduce the updated complete 18/77 case, including the tooth-pass pressure map, three-cycle response, instantaneous pressure band, explicit-factor strength comparison, and an independent rerun.”
 
 Ordinary `run --plots` also produces the updated geometry, cycle, instantaneous-band, and tooth-pass figures from the user's actual inputs. Bundled MASTA data is used only for case comparisons. Strength calculations require explicit rating factors and material stress limits. See the [updated workflow reference](skills/cylindrical-gear-analysis/references/new-workflow.md), currently in Chinese, for plot definitions and scope.
+
+Run the 17/47 spiral bevel example through nominal strength and compare it with the bundled reference.
+
+```bash
+python -m gear_transmission.bevel_cli check skills/bevel-gear-design/assets/spiral_17_47_case.json
+python -m gear_transmission.bevel_cli run skills/bevel-gear-design/assets/spiral_17_47_case.json --output output/bevel --plots --reference skills/bevel-gear-design/assets/spiral_17_47_reference.json
+python -m gear_transmission.bevel_cli replay output/bevel --output output/bevel_replay
+```
+
+For loaded contact diagnostics, install `python -m pip install -e ".[bevel-contact,plots]"`, add `--through ltca --contact-diagnostics` to the bevel `run` command and select a new output directory. This enables plotting. See `figures/zh/manifest.json` for available figures and reasons for omissions. Check completed stages, design stress targets and reference comparisons separately.
 
 ## Outputs and validation
 
@@ -150,6 +162,11 @@ The complete `case` workflow also exports `workflow_summary.json`, `strength.jso
 This project is licensed under [AGPL-3.0-only](LICENSE). For proprietary or closed-source integration, [contact the author](https://github.com/Lilililiyyy) to discuss a commercial license.
 
 ## Changelog
+
+- **2026-12-12 · v0.8.0**
+  - Corrected bearing stiffness conversion. Rerun original requests that used `stiffness_n_per_mm` or `stiffness_n_per_um`. Direct N/m inputs are unaffected.
+  - Recorded material defaults for each shaft segment, exported node data to CSV and added peak locations to the report. Replaying a full case with plots preserves the original set of conditions.
+  - Updated the bevel snapshot to `e476547` within kernel version 0.10.0, including blank geometry, contact boundary and pressure display fixes. Added contact diagnostics, restored straight bevel transmission error plots and strengthened replay file checks.
 
 - **2026-11-15 · v0.7.0**
 

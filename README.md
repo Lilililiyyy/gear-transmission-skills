@@ -108,6 +108,8 @@ python -m gear_transmission replay output/example --output output/example_replay
 
 Skills v0.7.0 已包含独立求解器 v0.4.0 的内核。两边的 28/56 齿、80 N·m 轴系案例输入相同，Skills 仅在外层增加 `schema` 与 `case` 请求包装。已安装 Skills v0.7.0 的用户，将上述 `run` 命令的输入替换为 `skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json` 即可运行，并沿用 `replay` 复算，无需重复安装独立包。[轴系耦合示例](skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json) · [Cylindrical-Gear-LTCA v0.4.0 正式发布](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA/releases/tag/v0.4.0)
 
+从 v0.8.0 起，轴系算例的 `report.md` 列出两根轴各自的位移、转角和轴承反力峰值。用表中的轴名、相位序号和节点号查找 `cases/case_001/shaft_nodes.csv` 对应行，即可查看带符号的分量。无轴承节点的反力留空。
+
 多方案的标准接触比较图位于 `plots/point_NNN/07_contact_pass_comparison.png`。已有结果可按新版显示规则重绘：
 
 ```bash
@@ -142,6 +144,8 @@ python -m gear_transmission.bevel_cli replay output/bevel --output output/bevel_
 
 锥齿轮 `--through geometry/strength/cad/tca/ltca` 默认到strength；CAD与接触另装 `python -m pip install -e ".[bevel-contact,plots]"`。统一LTCA保持节点FE路线；原生分布牵引FE和局部半解析API的适用范围、原始场及复算边界见[锥齿轮运行说明](skills/bevel-gear-design/references/runtime.md)。准双曲面与整机寿命不在当前流程内。
 
+需要查看承载接触诊断图时，给锥齿轮 `run` 命令加上 `--through ltca --contact-diagnostics`，并指定新输出目录。该选项会启用绘图。可生成的图和省略原因见 `figures/zh/manifest.json`。请分别核对计算完成阶段、设计应力目标和外部参照对比结果。
+
 ## 输出与验证
 
 - `report.md`：主要指标、方案权衡与模型范围。
@@ -167,6 +171,11 @@ python -m gear_transmission.bevel_cli replay output/bevel --output output/bevel_
 本项目采用 [AGPL-3.0-only](LICENSE)。如需闭源集成，可[联系作者](https://github.com/Lilililiyyy)获取商业授权。
 
 ## 更新记录
+
+- **2026-12-12 · v0.8.0**
+  - 修正轴承刚度换算。曾使用 `stiffness_n_per_mm` 或 `stiffness_n_per_um` 的工况请用原请求重新计算。直接输入 N/m 的工况不受此问题影响。
+  - 逐段记录轴材料默认值，导出轴系节点 CSV，在报告中定位峰值。完整案例带图复算保留原工况集合。
+  - 锥齿轮内核仍为 0.10.0，快照更新至 `e476547`，包含轮坯、接触边界和压力显示修正。新增接触诊断图，修复直齿传动误差周期图，复算前核对完整文件清单。
 
 - **2026-11-15 · v0.7.0**
 

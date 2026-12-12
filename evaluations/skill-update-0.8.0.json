@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-12",
+  "version": "0.8.0",
+  "environment": "Windows，Python 3.10.11，NumPy 1.26.4，SciPy 1.14.1，Matplotlib 3.7.1",
+  "tests": {"command": "python -m unittest discover -s tests -v", "passed": 63},
+  "wheel": {"command": "python scripts/check_wheel.py", "passed": true},
+  "cylindrical": {
+    "commit": "330b2e221a6ce45f6f5976e6ef72c4ccaf0e84e8",
+    "input": "skills/cylindrical-gear-analysis/assets/shaft_bearing_case.json",
+    "shaft_node_rows": 96,
+    "replay_passed": true,
+    "checks": "核对两轴节点响应、反力及各项峰值位置。单一轴向定位支承刚度加倍时，轴向沉降减半，接触载荷在测试容差内保持一致。"
+  },
+  "bevel": {
+    "commit": "e476547d97d4f225994a9caf2bf8e443004407c8",
+    "snapshot_files_checked": 121,
+    "mapped_functions": 1048,
+    "strength": {
+      "replay_passed": ["straight_16_32_case.json", "spiral_17_47_case.json"],
+      "reference": "skills/bevel-gear-design/assets/spiral_17_47_reference.json",
+      "compared_fields": 129,
+      "matched_fields": 129,
+      "scope": "弧齿锥齿轮同工况名义几何与标准应力，未对标承载接触场。"
+    },
+    "ltca": {
+      "input": "skills/bevel-gear-design/assets/straight_16_32_case.json",
+      "overrides": {"analysis.driver_angles_rad": [0.0], "analysis.load_sweep_torques_nm": [40.0]},
+      "options": ["--through", "ltca", "--contact-diagnostics"],
+      "rendered_figures": 6,
+      "replay_passed": true,
+      "rtol": 1e-8,
+      "atol": 1e-12,
+      "scope": "直齿单相位节点有限元。比较重新求解的数学结果，未比较图像或 STEP 文件字节。"
+    }
+  },
+  "limits": "未验证网格或全周期离散收敛、跨环境逐位一致性及物理试验精度。"
+}
