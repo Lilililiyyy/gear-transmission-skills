@@ -92,6 +92,17 @@ class BevelWorkflowTests(unittest.TestCase):
             run_case(case, self.output/'strength', contact_diagnostics=True)
         self.assertFalse((self.output/'strength').exists())
 
+    def test_straight_plot_reads_actual_unloaded_error_without_changing_result(self):
+        from gear_transmission.bevel_workflow import _plot_inputs
+        from bevel_gear.workflow_plotting import _result_scalar
+        phase = {'analytic_unloaded_te_rad': -2e-13}
+        source = {'kind': 'straight', 'completed_stages': ['ltca'], 'ltca': {'results': [phase, {}]}}
+        mapped, missing = _plot_inputs(source)['ltca']['results']
+        self.assertEqual(_result_scalar(mapped, 'actual_unloaded_te_rad', 'unloaded_tca_te_rad'), -2e-13)
+        self.assertNotIn('unloaded_tca_te_rad', phase)
+        with self.assertRaises(ValueError):
+            _result_scalar(missing, 'actual_unloaded_te_rad', 'unloaded_tca_te_rad')
+
     def test_identity_is_pinned(self):
         self.assertEqual(identity()['source_commit'], 'e476547d97d4f225994a9caf2bf8e443004407c8')
 

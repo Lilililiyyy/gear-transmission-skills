@@ -158,6 +158,19 @@ def _report(result, through):
     return '\n'.join(lines)
 
 
+def _plot_inputs(result):
+    """直齿无载相切解在承载记录中使用专有字段，映射到绘图接口的 TCA 字段。"""
+    if result['kind'] != 'straight' or 'ltca' not in result['completed_stages']:
+        return result
+    phases = []
+    for phase in result['ltca']['results']:
+        view = phase.copy()
+        if 'analytic_unloaded_te_rad' in phase:
+            view.setdefault('unloaded_tca_te_rad', phase['analytic_unloaded_te_rad'])
+        phases.append(view)
+    return {**result, 'ltca': {**result['ltca'], 'results': phases}}
+
+
 def run_case(case, output, *, through='strength', plots=False, reference=None, contact_diagnostics=False):
     """运行所选阶段；所有结果和失败信息保留在新目录，LTCA保存原场数组。"""
     from bevel_gear.workflow import analyze_bevel_case
@@ -183,7 +196,7 @@ def run_case(case, output, *, through='strength', plots=False, reference=None, c
             raise ValueError('运行期间源码或数值环境发生变化')
         if plots:
             from bevel_gear.workflow_plotting import plot_spiral_workflow
-            figures = plot_spiral_workflow(result, output/'figures', lang='zh', data_root=output/'calculation',
+            figures = plot_spiral_workflow(_plot_inputs(result), output/'figures', lang='zh', data_root=output/'calculation',
                                            include_contact_diagnostics=contact_diagnostics)
             run['figure_manifest'] = 'figures/zh/manifest.json'
             run['omitted_figures'] = figures['omitted']
