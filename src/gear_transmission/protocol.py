@@ -167,6 +167,12 @@ def prepare_case(config, *, study=False):
             raise ValueError('shaft_system必须分别提供pinion与wheel轴配置')
         config['shaft_system'] = ShaftSystem(_shaft_from_config(shafts['pinion']),
                                             _shaft_from_config(shafts['wheel']))
+        for member, raw in shafts.items():
+            shaft = getattr(config['shaft_system'], member)
+            for index, segment in enumerate(shaft.segments):
+                material = raw['segments'][index].get('material', {})
+                path = f'case.shaft_system.{member}.segments[{index}].material'
+                defaults.extend(f'{path}.{key}' for key in asdict(segment.material) if key not in material)
     return pair, config, defaults
 
 

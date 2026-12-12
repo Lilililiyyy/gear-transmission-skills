@@ -100,6 +100,23 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '重复指定'):
             prepare_request(request)
 
+    def test_segment_material_defaults_are_traceable(self):
+        request = read_json(ASSETS / 'shaft_bearing_case.json')
+        segments = request['case']['shaft_system']['pinion']['segments']
+        segments[0]['material'] = {'youngs_modulus_gpa': 195}
+        segments[1]['material'] = {'youngs_modulus_pa': 202e9, 'poisson_ratio': 0.27}
+        request['case'].update(phases=4, strips=5)
+        defaults = prepare_request(request)['defaults']
+        recorded = [field for field in defaults if field.startswith('case.shaft_system.')]
+        self.assertEqual(len(recorded), 5)
+        self.assertIn('case.shaft_system.pinion.segments[0].material.poisson_ratio', recorded)
+        run = run_request(request, self.directory / 'materials')
+        self.assertEqual(run['defaulted_fields'], defaults)
+        inputs = read_json(self.directory / 'materials/cases/case_001/input.json')
+        actual = inputs['shaft_system']['pinion']['segments']
+        self.assertEqual(actual[0]['material'], {'youngs_modulus_pa': 195e9, 'poisson_ratio': 0.3})
+        self.assertEqual(actual[1]['material'], segments[1]['material'])
+
     def test_shaft_case_matches_kernel_and_replays(self):
         request = read_json(ASSETS / 'shaft_bearing_case.json')
         request['case'].update(phases=4, strips=5)
