@@ -110,7 +110,14 @@ def _new_directory(path):
 
 
 def _files(directory):
-    return {p.relative_to(directory).as_posix(): digest(p) for p in sorted(directory.rglob('*')) if p.is_file() and p.name != 'run.json'}
+    files = {}
+    for path in sorted(directory.rglob('*')):
+        if path == directory/'run.json' or not path.is_file():
+            continue
+        if not path.resolve().is_relative_to(directory):
+            raise ValueError('结果文件越界：' + str(path))
+        files[path.relative_to(directory).as_posix()] = digest(path)
+    return files
 
 
 def _report(result, through):
@@ -217,16 +224,18 @@ def compare_values(old, new, *, rtol=1e-8, atol=1e-12, path='', differences=None
 def replay_run(original, output, *, plots=False, contact_diagnostics=False):
     """先验原文件、源码和环境，再独立求解并比较数学结果；不重放冻结数组。"""
     original = Path(original).resolve()
+    output = Path(output).resolve()
+    if output.is_relative_to(original) or original.is_relative_to(output):
+        raise ValueError('复算目录与原结果目录不能互相包含')
     saved = read_json(original/'run.json')
     if saved.get('workflow') != 'bevel-gear-design' or saved.get('status') != 'completed':
         raise ValueError('仅可复算已完成的锥齿轮Skill结果')
-    for relative, expected in saved['files'].items():
-        path = (original/relative).resolve()
-        if not path.is_relative_to(original) or not path.is_file() or digest(path) != expected:
-            raise ValueError('原结果缺失、越界或SHA256不符：'+relative)
+    files = _files(original)
+    if not {'inputs.json', 'calculation/workflow.json'} <= files.keys() or files != saved.get('files'):
+        raise ValueError('原结果文件缺失、含未登记文件或SHA256不符')
     if identity() != saved['identity']:
         raise ValueError('当前源码或数值环境与原结果不同，不能登记为同环境复算')
-    reference = read_json(original/'reference.json') if (original/'reference.json').exists() else None
+    reference = read_json(original/'reference.json') if 'reference.json' in files else None
     run_case(read_json(original/'inputs.json'), output, through=saved['through'], plots=plots,
              reference=reference, contact_diagnostics=contact_diagnostics)
     old = read_json(original/'calculation/workflow.json')

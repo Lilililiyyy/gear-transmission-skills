@@ -58,6 +58,21 @@ class BevelWorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'SHA256'):
             replay_run(self.output/'run', self.output/'replay')
 
+    def test_replay_protects_original_and_rejects_added_reference(self):
+        case = load_bevel_case(ASSETS/'straight_16_32_case.json')
+        original = self.output/'run'
+        run_case(case, original)
+        with self.assertRaisesRegex(ValueError, '互相包含'):
+            replay_run(original, original/'nested')
+        self.assertFalse((original/'nested').exists())
+        extra = original/'reference.json'
+        extra.write_text('{}', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '未登记'):
+            replay_run(original, self.output/'replay')
+        self.assertFalse((self.output/'replay').exists())
+        extra.unlink()
+        self.assertTrue(replay_run(original, self.output/'replay')['passed'])
+
     def test_diagnostics_require_loaded_contact_before_creating_output(self):
         case = load_bevel_case(ASSETS/'straight_16_32_case.json')
         with self.assertRaisesRegex(ValueError, 'ltca'):
