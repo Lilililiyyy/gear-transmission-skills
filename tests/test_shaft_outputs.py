@@ -46,6 +46,24 @@ class ShaftOutputTests(unittest.TestCase):
         plain = run_request(self.request, self.directory / 'plain')
         self.assertNotIn('cases/case_001/shaft_nodes.csv', plain['artifacts'])
 
+    def test_report_identifies_peak_node_and_phase(self):
+        output = self.directory / 'peaks'
+        run_request(self.request, output)
+        peaks = read_json(output / 'run.json')['cases'][0]['shaft_extrema']
+        report = (output / 'report.md').read_text(encoding='utf-8')
+        with (output / 'cases/case_001/shaft_nodes.csv').open(encoding='utf-8-sig', newline='') as stream:
+            rows = list(csv.DictReader(stream))
+        for member in ('pinion', 'wheel'):
+            for key, prefix, unit, scale in [('translation_m', 'u', 'm', 1e6), ('rotation_rad', 'r', 'rad', 1e3),
+                                            ('bearing_reaction_n', 'f', 'n', 1)]:
+                peak = peaks[member][key]
+                values = {(int(r['phase_index']), int(r['node']), float(r['phase'])):
+                          np.linalg.norm([float(r[f'{prefix}{a}_{unit}']) for a in 'xyz'])
+                          for r in rows if r['member'] == member and r[f'{prefix}x_{unit}']}
+                self.assertAlmostEqual(peak['value'], max(values.values()), places=10)
+                self.assertAlmostEqual(peak['value'], values[peak['phase_index'], peak['node'], peak['phase']], places=10)
+                self.assertIn(f"|{peak['value']*scale:.8g}|{peak['node']}|{peak['phase_index']}|{peak['phase']:.8g}|", report)
+
     def test_locating_bearing_stiffness(self):
         # 此案例仅有一个轴向定位点。刚度加倍应使其轴向沉降减半，轴向合力不变。
         first, second = self.directory / 'original', self.directory / 'stiffer'

@@ -22,6 +22,8 @@
 
 比较请求的 `pressure_metric`、定义和单位保存在 `study.json`；`rows.max_pressure_mpa` 与 `design_summary.worst_pressure_mpa` 均采用所选定义。报告及 `plots/study/robust_design_tradeoff.png` 使用同一指标，CSV保留定义、单位和可行性。原生摘要仍分别保留中心与可用端点值；`run.json.cases[].selected_pressure_pa` 是用于本次比较的Pa数值。复算同时检查指标选择及比较结果；重绘读取已验证的 `study.json`，不重新筛选或求解。
 
+对于常规轴系请求，各工况的 `shaft_nodes.csv` 按相位、轴和零基节点列出轴向位置（m）、位移（m）、转角（rad）及轴承反力（N）。无轴承节点的反力留空。按 `run.json` 的 `cases[].shaft_extrema` 中的轴名、`phase_index` 与 `node` 可定位峰值行。各指标分别对三分量取模后选最大采样值，并列时取首次出现的位置。转角包含扭转，轴承合反力不可直接当作额定寿命计算的等效载荷。
+
 复算命令必须指定新的目录。`replay`先核对原目录所有文件哈希、代码身份和数值环境，再从原请求生成新的求解，逐数组比较。整数索引、偏移、布尔掩码要求一致；浮点容差、最大差及逐数组结论保存在 `replay.json`，并核对每个实际输入、全部汇总指标和方案比较结果。
 
 `replay.json.passed=true`仅说明给定同环境的数值复现。它不意味着网格／连续相位收敛、原组件响应精度或物理试验验证。本次未运行的验证在 `run.json.validation`中保持未验证。

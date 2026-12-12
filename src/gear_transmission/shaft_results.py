@@ -1,5 +1,6 @@
 """新写轴系结果导出。节点与支承编号沿用内核，向量保留原坐标方向和 SI 单位。"""
 import csv
+from math import hypot
 
 
 def _nodes(result):
@@ -16,6 +17,7 @@ def _nodes(result):
 
 def export_shaft_nodes(result, path):
     """每相位每节点一行。未安装轴承的节点反力留空，区别于实际零反力。"""
+    extrema = {}
     with path.open('w', encoding='utf-8-sig', newline='') as stream:
         writer = csv.writer(stream)
         writer.writerow(('phase_index', 'phase', 'member', 'node', 'position_m',
@@ -23,3 +25,11 @@ def export_shaft_nodes(result, path):
         for i, phase, member, node, pos, u, r, force in _nodes(result):
             writer.writerow((i, phase, member, node, pos, *u, *r,
                              *(force if force is not None else ('', '', ''))))
+            peaks = extrema.setdefault(member, {})
+            for key, vector in (('translation_m', u), ('rotation_rad', r), ('bearing_reaction_n', force)):
+                if vector is None:
+                    continue
+                value = hypot(*vector)
+                if key not in peaks or value > peaks[key]['value']:
+                    peaks[key] = {'value': value, 'phase_index': i, 'phase': float(phase), 'node': node}
+    return extrema

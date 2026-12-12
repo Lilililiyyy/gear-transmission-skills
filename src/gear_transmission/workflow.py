@@ -78,9 +78,23 @@ def _report(directory, manifest, request, study):
              '- 本次未执行空间／相位收敛研究、原组件对标或物理试验验证；不输出标准强度或疲劳寿命结论。',
              '- 标准评级需要另外提供对应标准因子及材料限值，不能以LTCA峰压替代标准接触应力。',
              '- 原数组NPZ不含pickle，cell_offsets保留每个相位的变长单元索引；未覆盖区域不能补作确定零压。', '']
-    if 'max_abs_shaft_normal_displacement_m' in manifest['cases'][0]['summary']:
-        rows += ['轴系工况的TE参考两根轴的扭矩端。法向切线刚度包含轴系柔度。',
-                 '逐相位轴承反力及轴节点位移、转角见各工况的diagnostics.json；条带法向位移见arrays.npz。', '']
+    if any('shaft_extrema' in case for case in manifest['cases']):
+        rows += ['## 轴系响应峰值', '',
+                 '轴系工况的 TE 参考两根轴的扭矩端。法向切线刚度包含轴系柔度。', '',
+                 '各项分别取采样相位和节点中最大的三分量向量模长，转角含扭转。节点和相位序号从 0 开始。', '',
+                 '|方案|工况|轴|指标|峰值|节点|相位序号|相位（基节周期）|',
+                 '|---|---|---|---|---:|---:|---:|---:|']
+        metrics = [('translation_m', '位移 μm', 1e6), ('rotation_rad', '转角 mrad', 1e3),
+                   ('bearing_reaction_n', '轴承反力 N', 1.)]
+        for case in manifest['cases']:
+            for member, peaks in case.get('shaft_extrema', {}).items():
+                shaft = '小轮轴' if member == 'pinion' else '大轮轴'
+                for key, label, scale in metrics:
+                    peak = peaks[key]
+                    rows.append(f"|{_label(case['design'])}|{_label(case['operating_point'])}|{shaft}|{label}|"
+                                f"{peak['value']*scale:.8g}|{peak['node']}|{peak['phase_index']}|{peak['phase']:.8g}|")
+        rows += ['', '各工况的 shaft_nodes.csv 保存逐节点分量，diagnostics.json 保存原始诊断，'
+                 'arrays.npz 保存条带法向位移。', '']
     rows += ['## 复算', '',
              '运行`gear-design replay 本结果目录 --output 新目录`。程序先验证保存文件和代码身份，再重新求解，',
              '逐项比较全部NPZ数组、活动掩码和汇总指标；replay.json只说明数值复现，不证明物理精度。', '']
@@ -124,11 +138,11 @@ def run_request(request, output, *, plots=False):
         for index, (design, point, result) in enumerate(results, 1):
             relative = f'cases/case_{index:03d}'
             export_result(result, output / relative)
-            if 'shaft_system' in result.inputs:
-                export_shaft_nodes(result, output / relative / 'shaft_nodes.csv')
             manifest['cases'].append({'directory': relative, 'design': design, 'operating_point': point,
                                       'summary': result.summary,
                                       'selected_pressure_pa': selected_pressures.get((design, point), result.summary['max_pressure_pa'])})
+            if 'shaft_system' in result.inputs:
+                manifest['cases'][-1]['shaft_extrema'] = export_shaft_nodes(result, output / relative / 'shaft_nodes.csv')
             if not result.summary['all_converged']:
                 raise ArithmeticError(f'第{index}个求解含未收敛相位，结果不能标记完成')
         if plots:
@@ -244,7 +258,8 @@ def replay_run(directory, output, *, plots=False):
             saved = read_json(directory / relative / 'diagnostics.json')
             recalculated = read_json(output / relative / 'diagnostics.json')
             shaft_passed = ([phase['shaft_bearing'] for phase in saved['elasticity']] ==
-                            [phase['shaft_bearing'] for phase in recalculated['elasticity']])
+                            [phase['shaft_bearing'] for phase in recalculated['elasticity']]
+                            and previous['shaft_extrema'] == repeated['shaft_extrema'])
         records.append({'directory': relative, 'input_equal': input_passed, 'summary_passed': bool(summary_passed),
                         'arrays': rows, 'passed': bool(input_passed and summary_passed and shaft_passed
                                                       and all(r['passed'] for r in rows))})
