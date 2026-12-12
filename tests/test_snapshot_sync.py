@@ -5,6 +5,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from scripts import sync_bevel_snapshot as bevel
 
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p/'gear-skills.project.json').is_file())
@@ -14,6 +17,43 @@ SPEC.loader.exec_module(SYNC)
 
 
 class SnapshotSyncTests(unittest.TestCase):
+    def test_bevel_check_verifies_commit_bytes_examples_and_stale_files(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('GEAR_SKILLS_TEST_TMP')) as directory:
+            root = Path(directory)
+            source = root / 'upstream'
+            (source / 'bevel_gear').mkdir(parents=True)
+            (source / 'examples').mkdir()
+            (source / '.gitattributes').write_bytes(b'*.py text eol=lf\n*.json -text\n')
+            module = source / 'bevel_gear/__init__.py'
+            module.write_bytes(b"__version__ = '0.10.0'\n")
+            for name in bevel.EXAMPLES:
+                (source / 'examples' / name).write_bytes(b'{}\r\n')
+            git = ['git', '-C', str(source)]
+            subprocess.run(git + ['init', '-q'], check=True)
+            subprocess.run(git + ['add', '.'], check=True)
+            subprocess.run(git + ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                                  'commit', '-qm', '固定初始版本'], check=True)
+            module.write_bytes(b"__version__ = '0.10.0'\r\n")
+            subprocess.run(git + ['add', 'bevel_gear'], check=True)
+            (root / 'src/gear_transmission').mkdir(parents=True)
+            (root / 'src/gear_transmission/bevel_snapshot.json').write_bytes(b'{"files":{}}')
+            (root / 'scripts').mkdir()
+            (root / 'scripts/release.py').touch()
+            with patch.object(bevel, 'root_path', return_value=root):
+                bevel.sync(source)
+                bevel.sync(source, check=True)
+                target = root / 'packages/bevel-gear-design/bevel_gear'
+                self.assertEqual((target / '__init__.py').read_bytes(), b"__version__ = '0.10.0'\n")
+                asset = root / 'skills/bevel-gear-design/assets' / bevel.EXAMPLES[0]
+                self.assertEqual(asset.read_bytes(), b'{}\r\n')
+                asset.write_bytes(b'{}\n')
+                with self.assertRaisesRegex(ValueError, '未同步'):
+                    bevel.sync(source, check=True)
+                self.assertEqual(asset.read_bytes(), b'{}\n')
+                (target / 'extra.py').touch()
+                with self.assertRaisesRegex(ValueError, '未登记'):
+                    bevel.sync(source, check=True)
+
     def test_committed_bytes_ignore_checkout_conversion_and_preserve_raw_evidence(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get('GEAR_SKILLS_TEST_TMP')) as directory:
             repo = Path(directory)

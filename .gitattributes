@@ -2,4 +2,5 @@
 *.sh text eol=lf
 *.ps1 text eol=crlf
 packages/** -text whitespace=cr-at-eol
+skills/bevel-gear-design/assets/*.json -text whitespace=cr-at-eol
 src/** -text whitespace=cr-at-eol
