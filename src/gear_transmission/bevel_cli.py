@@ -16,6 +16,8 @@ def main(argv=None):
     for command in (run, replay):
         command.add_argument('--output', required=True, help='尚不存在的新结果目录')
         command.add_argument('--plots', action='store_true', help='另存原内核的中文图表和SI源表')
+        command.add_argument('--contact-diagnostics', action='store_true',
+                             help='LTCA阶段同时绘图并输出原始接触面片或积分点诊断')
     run.add_argument('--reference', help='与同工况输入绑定的外部几何／强度参照JSON')
     replay.add_argument('result', help='已完成结果目录')
     args = parser.parse_args(argv)
@@ -30,10 +32,12 @@ def main(argv=None):
                               scope='输入、代数几何及所选评级分支检查；未验证CAD或接触数值收敛')
             else:
                 result = run_case(case, args.output, through=args.through, plots=args.plots,
+                                  contact_diagnostics=args.contact_diagnostics,
                                   reference=read_json(args.reference) if args.reference else None)
                 result = {key: result[key] for key in ('status', 'through', 'analysis_completed')}
         else:
-            result = replay_run(args.result, args.output, plots=args.plots)
+            result = replay_run(args.result, args.output, plots=args.plots,
+                                contact_diagnostics=args.contact_diagnostics)
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         return 1 if result.get('passed') is False else 0
     except Exception as error:

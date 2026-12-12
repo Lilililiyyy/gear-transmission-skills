@@ -145,14 +145,18 @@ def _report(result, through):
     return '\n'.join(lines)
 
 
-def run_case(case, output, *, through='strength', plots=False, reference=None):
+def run_case(case, output, *, through='strength', plots=False, reference=None, contact_diagnostics=False):
     """运行所选阶段；所有结果和失败信息保留在新目录，LTCA保存原场数组。"""
     from bevel_gear.workflow import analyze_bevel_case
+    if contact_diagnostics and through != 'ltca':
+        raise ValueError('接触诊断图需要执行至 ltca 阶段')
+    plots = plots or contact_diagnostics
     case = prepare_case(case, through)
     before = identity()
     output = _new_directory(output)
     run = dict(schema=1, workflow='bevel-gear-design', status='running', through=through,
-               include_fields=through == 'ltca', identity=before, plots=plots)
+               include_fields=through == 'ltca', identity=before, plots=plots,
+               contact_diagnostics=contact_diagnostics)
     write_json(output/'inputs.json', case)
     if reference is not None:
         write_json(output/'reference.json', reference)
@@ -166,7 +170,10 @@ def run_case(case, output, *, through='strength', plots=False, reference=None):
             raise ValueError('运行期间源码或数值环境发生变化')
         if plots:
             from bevel_gear.workflow_plotting import plot_spiral_workflow
-            figures = plot_spiral_workflow(result, output/'figures', lang='zh', data_root=output/'calculation')
+            figures = plot_spiral_workflow(result, output/'figures', lang='zh', data_root=output/'calculation',
+                                           include_contact_diagnostics=contact_diagnostics)
+            run['figure_manifest'] = 'figures/zh/manifest.json'
+            run['omitted_figures'] = figures['omitted']
             if not figures['complete']:
                 raise ArithmeticError('部分图表未完成，详见figures/zh/manifest.json')
         (output/'report.md').write_text(_report(result, through), encoding='utf-8')
@@ -207,7 +214,7 @@ def compare_values(old, new, *, rtol=1e-8, atol=1e-12, path='', differences=None
     return differences
 
 
-def replay_run(original, output, *, plots=False):
+def replay_run(original, output, *, plots=False, contact_diagnostics=False):
     """先验原文件、源码和环境，再独立求解并比较数学结果；不重放冻结数组。"""
     original = Path(original).resolve()
     saved = read_json(original/'run.json')
@@ -220,7 +227,8 @@ def replay_run(original, output, *, plots=False):
     if identity() != saved['identity']:
         raise ValueError('当前源码或数值环境与原结果不同，不能登记为同环境复算')
     reference = read_json(original/'reference.json') if (original/'reference.json').exists() else None
-    run_case(read_json(original/'inputs.json'), output, through=saved['through'], plots=plots, reference=reference)
+    run_case(read_json(original/'inputs.json'), output, through=saved['through'], plots=plots,
+             reference=reference, contact_diagnostics=contact_diagnostics)
     old = read_json(original/'calculation/workflow.json')
     new = read_json(Path(output)/'calculation/workflow.json')
     keys = ('case', 'case_fingerprint', 'kind', 'completed_stages', 'analysis_completed', 'geometry',

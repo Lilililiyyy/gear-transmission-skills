@@ -28,6 +28,8 @@ python <本Skill绝对目录>/scripts/run_bevel.py replay <原结果目录> --ou
 
 `--through` 可选 `geometry`、`strength`、`cad`、`tca`、`ltca`，默认 `strength`。后续阶段执行前置阶段，不能把名义强度输出当作已运行LTCA。`check` 实际校核代数几何及所选评级输入，不执行CAD、接触平衡或有限元。
 
+需要检查原始接触面片或积分点时，在 `run --through ltca` 或相应的 `replay` 中加 `--contact-diagnostics`，该选项同时启用绘图。弧齿接触斑诊断还需制造工作面网格和至少三个实际姿态。查看 `figures/zh/manifest.json` 中的绘图清单和省略原因，按原始离散结果解释诊断图。
+
 两组随附案例是演示输入：`assets/straight_16_32_case.json` 与 `assets/spiral_17_47_case.json`。弧齿案例须保留相邻的两份制造JSON；只在用户要求示例或输入一致时直接运行。可用 `--reference <同工况参照.json>` 核对几何与强度，读取 `same_case_inputs` 与逐项比较，不能将参照值作为计算响应。
 
 统一 `ltca` 入口使用原节点FE路线，孔壁固定、准静态、小变形线弹性。新版分布牵引FE与局部半解析通过各自原生API调用，选用前读运行文档；它们没有自动并入此命令的复算协议。不能悄悄改用另一模型来消除报错或改善图形。

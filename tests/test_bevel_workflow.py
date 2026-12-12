@@ -58,6 +58,12 @@ class BevelWorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'SHA256'):
             replay_run(self.output/'run', self.output/'replay')
 
+    def test_diagnostics_require_loaded_contact_before_creating_output(self):
+        case = load_bevel_case(ASSETS/'straight_16_32_case.json')
+        with self.assertRaisesRegex(ValueError, 'ltca'):
+            run_case(case, self.output/'strength', contact_diagnostics=True)
+        self.assertFalse((self.output/'strength').exists())
+
     def test_identity_is_pinned(self):
         self.assertEqual(identity()['source_commit'], 'e476547d97d4f225994a9caf2bf8e443004407c8')
 
