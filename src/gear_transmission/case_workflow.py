@@ -8,6 +8,7 @@ import tempfile
 
 from gear_contact.io import write_json
 
+from .plotting import english_figure_labels, validate_language
 from .protocol import read_json
 from .upstream import snapshot_root
 
@@ -32,8 +33,9 @@ def prepare_case_request(request):
             'conversions': [], 'solve_count': 1}
 
 
-def run_case_request(request, output, *, plots=False, main_plots_only=False):
+def run_case_request(request, output, *, plots=False, main_plots_only=False, lang='zh'):
     """案例协议保持上游 SI 字段；强度因子和材料应力限均为显式输入。"""
+    validate_language(lang)
     from .workflow import artifact_hashes, identity
     before = identity()
     prepared = prepare_case_request(request)
@@ -42,6 +44,7 @@ def run_case_request(request, output, *, plots=False, main_plots_only=False):
     write_json(output/'request.json', request)
     manifest = {'schema': 'gear_ltca_run_v1', 'workflow_kind': 'cylindrical_case_v1',
                 'status': 'running', 'analysis_completed': False, 'plots': plots,
+                'plot_language': lang,
                 'created_utc': datetime.now(timezone.utc).isoformat(), 'identity': before,
                 'validation': {'numerical_replay': '尚未复算', 'physical_validation': False}, 'cases': []}
     write_json(output/'run.json', manifest)
@@ -50,10 +53,25 @@ def run_case_request(request, output, *, plots=False, main_plots_only=False):
         with tempfile.TemporaryDirectory(prefix='gear-case-', dir=output.parent) as temporary:
             case_path = Path(temporary)/'case.json'
             write_json(case_path, request)
-            command = [sys.executable, '-B', str(snapshot_root()/'examples/run_cylindrical_workflow.py'),
-                       str(case_path), '--output', str(output)]
-            if plots and not main_plots_only:
-                command.append('--plots')
+            if plots and not main_plots_only and lang == 'en':
+                # 英文模式复用上游 generate_english_figures 标签翻译上下文，不改原快照字节。
+                runner = '\n'.join((
+                    'import sys',
+                    'from pathlib import Path',
+                    'snap = Path(sys.argv[1])',
+                    'sys.path.insert(0, str(snap))',
+                    'sys.path.insert(0, str(snap / "examples"))',
+                    'from generate_english_figures import english_figure_labels',
+                    'from run_cylindrical_workflow import run',
+                    'with english_figure_labels():',
+                    '    run(Path(sys.argv[2]), Path(sys.argv[3]), plots=True)',
+                ))
+                command = [sys.executable, '-B', '-c', runner, str(snapshot_root()), str(case_path), str(output)]
+            else:
+                command = [sys.executable, '-B', str(snapshot_root()/'examples/run_cylindrical_workflow.py'),
+                           str(case_path), '--output', str(output)]
+                if plots and not main_plots_only:
+                    command.append('--plots')
             process = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
                                      env={**os.environ, 'PYTHONUTF8': '1', 'PYTHONDONTWRITEBYTECODE': '1'})
         (output/'workflow.log').write_text(process.stdout+process.stderr, encoding='utf-8')
@@ -65,12 +83,18 @@ def run_case_request(request, output, *, plots=False, main_plots_only=False):
             from gear_contact.contact_display import load_plot_result
             from .plotting import plot_result
             manifest['plot_scope'] = 'main_only'
-            manifest['plot_definitions'] = plot_result(load_plot_result(output/'ltca'), output/'plots')
+            manifest['plot_definitions'] = plot_result(load_plot_result(output/'ltca'), output/'plots', lang=lang)
         elif plots:
             from gear_ltca_snapshot.examples.case_geometry_plotting import plot_case_geometry
-            summary['geometry_figures'] = plot_case_geometry(prepared['pair'], output,
-                modification_pinion=prepared['kwargs']['modification_pinion'],
-                modification_wheel=prepared['kwargs']['modification_wheel'])
+            if lang == 'en':
+                with english_figure_labels():
+                    summary['geometry_figures'] = plot_case_geometry(prepared['pair'], output,
+                        modification_pinion=prepared['kwargs']['modification_pinion'],
+                        modification_wheel=prepared['kwargs']['modification_wheel'])
+            else:
+                summary['geometry_figures'] = plot_case_geometry(prepared['pair'], output,
+                    modification_pinion=prepared['kwargs']['modification_pinion'],
+                    modification_wheel=prepared['kwargs']['modification_wheel'])
             write_json(output/'workflow_summary.json', summary)
         for array in sorted(output.rglob('arrays.npz')):
             relative = array.parent.relative_to(output).as_posix()

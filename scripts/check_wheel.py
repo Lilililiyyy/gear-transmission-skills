@@ -24,7 +24,7 @@ def main():
         run('-c', """
 from importlib import import_module
 from pathlib import Path
-for name in ('gear_transmission', 'gear_contact', 'gear_ltca_snapshot', 'bevel_gear'):
+for name in ('gear_transmission', 'gear_contact', 'gear_ltca_snapshot', 'bevel_gear', 'robot_joint'):
     source = Path(import_module(name).__file__).resolve()
     if not source.is_relative_to(Path('site').resolve()):
         raise RuntimeError(f'{name} 未从本次安装包加载：{source}')
@@ -33,6 +33,7 @@ for name in ('gear_transmission', 'gear_contact', 'gear_ltca_snapshot', 'bevel_g
         for module, case, target in [
             ('gear_transmission', 'cylindrical-gear-analysis/assets/shaft_bearing_case.json', 'shaft'),
             ('gear_transmission.bevel_cli', 'bevel-gear-design/assets/straight_16_32_case.json', 'straight'),
+            ('gear_transmission.robot_joint_cli', 'robot-joint-design/assets/two_stage_ngw.json', 'two_stage'),
         ]:
             run('-m', module, 'run', str(assets / case), '--output', target)
             run('-m', module, 'replay', target, '--output', target + '-replay')

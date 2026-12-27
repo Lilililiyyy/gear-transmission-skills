@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 from gear_contact import Gear, GearPair, Material, OperatingPoint, ShaftSystem, analyze_pair
+from gear_contact.adaptive import validate_adaptive_settings
 from gear_contact.config import _shaft_from_config, modification_from_config
 from gear_contact.iso_contact import ISOContactSettings
 from gear_contact.extended_contact import ExtendedContactSettings
@@ -49,7 +50,7 @@ def _convert(value, conversions, path=''):
     if isinstance(value, list):
         return [_convert(v, conversions, f'{path}[{i}]') for i, v in enumerate(value)]
     if not isinstance(value, dict):
-        if isinstance(value, bool) and not path.endswith(('.internal', '.local_contact')):
+        if isinstance(value, bool) and not path.endswith(('.internal', '.local_contact', '.refine_boundaries')):
             raise ValueError(path + '不能用布尔值替代数值或配置对象')
         if isinstance(value, float) and not math.isfinite(value):
             raise ValueError(path + '必须为有限数')
@@ -149,9 +150,13 @@ def prepare_case(config, *, study=False):
             _number(config[name], name, minimum=0 if name == 'torque_n_m' else None)
     if not isinstance(config['local_contact'], bool):
         raise ValueError('local_contact必须为布尔值')
+    if 'refine_boundaries' in config and not isinstance(config['refine_boundaries'], bool):
+        raise ValueError('refine_boundaries必须为布尔值')
     if config['elastic_mode'] not in {'coupled', 'independent', 'iso', 'iso_love'}:
         raise ValueError('elastic_mode只支持coupled、independent、iso、iso_love')
     iso = config['elastic_mode'] in {'iso', 'iso_love'}
+    if iso and config.get('refine_boundaries'):
+        raise ValueError('refine_boundaries仅支持independent或coupled内置齿梁模式')
     if iso and (config['local_contact'] or config['iso_settings'] is None):
         raise ValueError('ISO模式须给定iso_settings并显式设置local_contact=false，避免重复计入压陷')
     if not iso and (config['iso_settings'] is not None or config['extended_contact_settings'] is not None):
@@ -179,14 +184,19 @@ def prepare_case(config, *, study=False):
 def prepare_request(request):
     """校验任务并展开比较对象；名称只用作标签，输出路径使用内部序号。"""
     request = deepcopy(_object(request, '请求'))
-    _keys(request, {'schema', 'case', 'study', 'assumptions'}, '请求')
+    _keys(request, {'schema', 'case', 'study', 'adaptive', 'assumptions'}, '请求')
     if request.get('schema') != SCHEMA:
         raise ValueError('请求schema须为' + SCHEMA)
     assumptions = request.get('assumptions', [])
     if not isinstance(assumptions, list) or not all(isinstance(v, str) for v in assumptions):
         raise ValueError('assumptions须为字符串数组，记录用户授权的假设')
+    if request.get('study') is not None and request.get('adaptive') is not None:
+        raise ValueError('自适应离散仅支持单工况，不能与study同时配置')
+    adaptive = validate_adaptive_settings(request['adaptive']) if request.get('adaptive') is not None else None
     conversions = []
-    normalized = _convert(request, conversions)
+    normalized = _convert({k: v for k, v in request.items() if k != 'adaptive'}, conversions)
+    if adaptive is not None:
+        normalized['adaptive'] = adaptive
     study = normalized.get('study')
     pair, kwargs, defaults = prepare_case(normalized.get('case'), study=study is not None)
     designs, points, pressure_limit = None, None, None
@@ -234,4 +244,5 @@ def prepare_request(request):
     return {'normalized': normalized, 'pair': pair, 'kwargs': kwargs, 'defaults': defaults,
             'conversions': conversions, 'designs': designs, 'points': points,
             'pressure_limit_pa': pressure_limit, 'pressure_metric': pressure_metric,
+            'adaptive': adaptive,
             'solve_count': len(designs) * len(points) if designs else 1}

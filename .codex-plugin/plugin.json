@@ -1,6 +1,6 @@
 {
   "name": "gear-transmission-skills",
-  "version": "0.8.0",
-  "description": "齿轮传动设计Skill库：圆柱齿轮新版分析与锥齿轮几何、强度及接触分析",
+  "version": "0.9.0",
+  "description": "齿轮传动与机器人关节设计 Skill 库：圆柱齿轮 LTCA/自适应收敛、锥齿轮设计与接触、NGW 机器人关节选型与校核",
   "skills": "./skills/"
 }

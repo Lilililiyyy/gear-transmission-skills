@@ -9,6 +9,7 @@ import re
 KERNELS = {
     'cylindrical-gear-analysis': ('kernel_snapshot.json', 'kernel_version', 'source_base_commit'),
     'bevel-gear-design': ('bevel_snapshot.json', 'source_version', 'source_commit'),
+    'robot-joint-design': ('robot_joint_snapshot.json', 'source_version', 'source_commit'),
 }
 
 
@@ -83,7 +84,7 @@ def synchronize(root, *, write=False, check_installed=False):
     check_skills(root)
     records = kernel_records(root)
     outputs = {}
-    for name in ('gear-skills.project.json', '.codex-plugin/plugin.json'):
+    for name in ('gear-skills.project.json', '.codex-plugin/plugin.json', '.claude-plugin/plugin.json'):
         data = json.loads((root/name).read_text(encoding='utf-8'))
         data['version'] = version
         outputs[name] = json.dumps(data, ensure_ascii=False, indent=2)+'\n'

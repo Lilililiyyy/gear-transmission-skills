@@ -28,4 +28,6 @@
 
 `replay.json.passed=true`仅说明给定同环境的数值复现。它不意味着网格／连续相位收敛、原组件响应精度或物理试验验证。本次未运行的验证在 `run.json.validation`中保持未验证。
 
+运行 `adaptive` 时，结果目录额外保存 `adaptive/study.json`、`adaptive/report.md`、`adaptive/settings.json` 及最终网格解 `adaptive/final/`；`run.json.adaptive_passed` 仅表示所测级数范围内末三级相邻变化通过容差，不构成连续解误差上界或实物验证。`--lang en` 仅切换图表文字标签，不改变任何原始数组与数值指标。
+
 快照同步以登记 Git 提交中的 blob 原字节为准，不以 Windows 检出副本的换行形式为准；`scripts/sync_ltca_snapshot.py --source <原工程> --check` 同时检查文件清单、字节与函数来源映射。原证据中的 CRLF 会按提交内容保留。

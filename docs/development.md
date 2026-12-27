@@ -2,7 +2,7 @@
 
 [English](development_EN.md)
 
-本库维护智能体工作流和计算能力的接入。独立计算项目维护模型、算法、完整接口和案例；当前已接入 [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA)。
+本库维护智能体工作流和计算能力的接入。独立计算项目维护模型、算法、完整接口和案例；当前已接入 [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA)、[Bevel Gear Design](https://github.com/Lilililiyyy/Bevel-Gear-Design) 与 [Robot Joint Design](https://github.com/Lilililiyyy/robot-joint-design)。
 
 ## 版本与发布
 
@@ -27,8 +27,9 @@ python scripts/release.py --check
 |---|---|
 |`skills/<skill-name>/`|任务触发条件、执行流程、资源和交付要求|
 |`src/gear_transmission/`|显式单位换算、输入检查、函数调用、报告与独立复算|
-|`packages/cylindrical-gear-ltca/`|按原字节保留的独立重建计算内核快照|
-|`packages/bevel-gear-design/`|锥齿轮0.10.0重建内核原字节快照；来源见`bevel-source-map.json`|
+|`packages/cylindrical-gear-ltca/`|按原字节保留的独立重建计算内核快照（0.5.0）|
+|`packages/bevel-gear-design/`|锥齿轮 0.10.0 重建内核原字节快照；来源见 `bevel-source-map.json`|
+|`packages/robot-joint-design/`|机器人关节 NGW 0.8.2 内核原字节快照（共用本库 `gear_contact`）；来源见 `robot-joint-source-map.json`|
 |`tests/`|输入适配、原数组、失败状态与复算的自动检查|
 |`evaluations/`|场景清单、实际验收和独立智能体调用记录|
 

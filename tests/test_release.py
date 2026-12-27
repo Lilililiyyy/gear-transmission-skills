@@ -19,9 +19,12 @@ class ReleaseTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=os.environ.get('GEAR_SKILLS_TEST_TMP'))
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        files = ['pyproject.toml', 'gear-skills.project.json', '.codex-plugin/plugin.json', 'README.md', 'README_EN.md',
+        files = ['pyproject.toml', 'gear-skills.project.json', '.codex-plugin/plugin.json', '.claude-plugin/plugin.json',
+                 'README.md', 'README_EN.md',
                  'src/gear_transmission/kernel_snapshot.json', 'src/gear_transmission/bevel_snapshot.json',
-                 'skills/cylindrical-gear-analysis/SKILL.md', 'skills/bevel-gear-design/SKILL.md']
+                 'src/gear_transmission/robot_joint_snapshot.json',
+                 'skills/cylindrical-gear-analysis/SKILL.md', 'skills/bevel-gear-design/SKILL.md',
+                 'skills/robot-joint-design/SKILL.md']
         for name in files:
             (self.root/name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT/name, self.root/name)
@@ -35,7 +38,7 @@ class ReleaseTests(unittest.TestCase):
             RELEASE.synchronize(self.root)
         RELEASE.synchronize(self.root, write=True)
         RELEASE.synchronize(self.root)
-        for name in ('gear-skills.project.json', '.codex-plugin/plugin.json'):
+        for name in ('gear-skills.project.json', '.codex-plugin/plugin.json', '.claude-plugin/plugin.json'):
             self.assertEqual(json.loads((self.root/name).read_text(encoding='utf-8'))['version'], '9.8.7')
         for name in ('README.md', 'README_EN.md'):
             text = (self.root/name).read_text(encoding='utf-8')

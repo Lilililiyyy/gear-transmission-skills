@@ -54,7 +54,7 @@ def _shaft_from_config(value):
     return _construct(Shaft, {**value, "segments": segments, "bearings": bearings})
 
 
-def analyze_config(config):
+def _analysis_arguments(config):
     """读取可编辑JSON配置，兼容export_result写出的input.json。"""
     if not isinstance(config, dict) or "pair" not in config or "torque_n_m" not in config:
         raise ValueError("配置必须包含pair和torque_n_m")
@@ -83,7 +83,13 @@ def analyze_config(config):
                                              _shaft_from_config(shafts["wheel"]))
     allowed = {"torque_n_m", "material_pinion", "material_wheel", "modification_pinion", "modification_wheel",
                "misalignment_m", "phases", "strips", "phase_offset", "elastic_mode", "local_contact", "iso_settings",
-               "extended_contact_settings", "local_reference_depths_m", "shaft_system"}
+               "extended_contact_settings", "local_reference_depths_m", "shaft_system", "refine_boundaries"}
     if set(values)-allowed:
         raise ValueError("含未知计算字段："+", ".join(sorted(set(values)-allowed)))
+    return pair, values
+
+
+def analyze_config(config):
+    """从命名配置计算固定离散结果。"""
+    pair, values = _analysis_arguments(config)
     return analyze_pair(pair, **values)

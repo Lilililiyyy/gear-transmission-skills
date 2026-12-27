@@ -4,13 +4,15 @@
 
 安装包含计算环境和宿主技能注册两部分。以下操作基于完整的本地项目；技能文件、资源和计算包均须保留。
 
-当前安装器同步 `cylindrical-gear-analysis` 和 `bevel-gear-design` 两个完整Skill，并校验各自内核。默认依赖可运行锥齿轮几何与强度；需要CAD、TCA或LTCA时，在安装器返回的同一Python环境另执行 `python -m pip install -e ".[bevel-contact,plots]"`。用该解释器运行锥齿轮[示例和复算命令](../README.md#使用)，或完整Skill的 `scripts/run_bevel.py`。
+当前安装器同步 `cylindrical-gear-analysis`、`bevel-gear-design` 和 `robot-joint-design` 三个完整 Skill，并校验各自内核快照。默认依赖（NumPy、SciPy、Matplotlib）可运行圆柱 LTCA/自适应收敛、锥齿轮几何与强度、以及机器人关节单/双级 NGW 校核与需求选型；锥齿轮 CAD、TCA 或 LTCA 另需在安装器返回的同一 Python 环境中执行 `python -m pip install -e ".[bevel-contact,plots]"`。
+
+各 Skill 内置的 `scripts/run_*.py` 入口在未手动激活虚拟环境时，会自动读取同级 `.gear-transmission-skills-install.json` 或仓库 `.venv` 解释器；独立安装了 Python 包（`pip install "gear-transmission-skills[plots]"` 或 `uvx`）后也可直接运行 `gear-design`、`gear-bevel`、`gear-robot-joint`。
 
 ## 环境要求
 
 | 组件 | 要求 |
 |---|---|
-| Python | 推荐 3.10／3.11，使用独立虚拟环境 |
+| Python | 推荐 3.10–3.12（`constraints.txt` 在 3.10/3.11 锁定验收依赖，3.12+ 采用兼容版本区间），使用独立虚拟环境 |
 | 智能体 | 可读取本地项目并执行 Python 命令 |
 | Node.js | 仅使用可选的 Skills CLI 时需要，当前参考版本要求 22.20+ |
 

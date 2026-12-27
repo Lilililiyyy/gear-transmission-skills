@@ -4,11 +4,13 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/) [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE) [![GitHub Release](https://img.shields.io/github/v/release/Lilililiyyy/gear-transmission-skills)](https://github.com/Lilililiyyy/gear-transmission-skills/releases)
 
-Use a local Python solver through an agent to **compare cylindrical gear modifications and shaft deflection**, or to **check bevel gear geometry, strength and tooth contact**. Each run saves the inputs, a report and the underlying data for an independent rerun.
+Use a local Python solver via CLI or an AI agent to **analyse cylindrical gear LTCA, adaptive mesh convergence and shaft deflection**, **check straight and spiral bevel geometry, strength and contact**, or **size and verify single-/two-stage NGW planetary robot joint actuators**. Each run saves normalized inputs, English or Chinese figures, a report and raw data for deterministic `replay` verification.
+
+> **Open-Source Gear & Actuator Suite**: [Gear Transmission Skills (Unified Skills & Replay CLI)](https://github.com/Lilililiyyy/gear-transmission-skills) · [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) · [Bevel Gear Design](https://github.com/Lilililiyyy/Bevel-Gear-Design) · [Robot Joint Design](https://github.com/Lilililiyyy/robot-joint-design)
 
 [Capabilities](#capabilities) · [Available skills](#available-skills) · [Installation](#installation) · [Examples](#usage) · [Outputs and validation](#outputs-and-validation) · [Documentation](#documentation-and-development) · [Changelog](#changelog)
 
-![Tooth-pass pressure envelopes at 80 N·m and 12 μm misalignment for a 28/56 spur pair. Lead crowning increases from 0 to 8 to 12 μm from left to right.](docs/readme/crown-80.png)
+![Tooth-pass pressure envelopes at 80 N·m and 12 μm misalignment for a 28/56 spur pair. Lead crowning increases from 0 to 8 to 12 μm from left to right.](docs/readme/en/crown-80.png)
 
 **Can lead crowning reduce both peak pressure and transmission error?** At 80 N·m with 12 μm misalignment, increasing the crown from 0 to 8 μm lowers peak pressure **from 1,004.3 to 878.5 MPa** while peak-to-peak normal transmission error (TE) rises **from 2.900 to 3.089 μm**. [Compare all three loads](#c01)
 
@@ -17,12 +19,14 @@ Use a local Python solver through an agent to **compare cylindrical gear modific
 | Design task | Results | Example |
 | --- | --- | --- |
 | Loaded tooth contact analysis (LTCA) for cylindrical gears | Load distribution, instantaneous pressure bands, tooth-pass pressure envelopes, normal TE and mesh stiffness | [Single run](#single-run) · [18/77 helical](#c03) |
+| Dual-axis adaptive mesh convergence & local bisection | Automatic strip and phase refinement with convergence checks, plots and deterministic replay | [C06 Adaptive check](#c06) |
 | Compare modifications and misalignment | Contact maps on a common scale, pressure and TE by load, non-dominated designs among the candidates | [C01 Lead crowning](#c01) |
 | Couple stepped shafts and linear bearings | Tooth loads with shaft compliance, nodal displacements, rotations and bearing reactions at each phase | [C02 Shaft response](#c02) |
 | Recalculate cylindrical gear strength | ISO 6336:2006 stresses using explicit rating factors and material limits, with a matched reference comparison | [C03 Full case](#c03) |
 | Check bevel geometry and strength | Pitch cones, tooth dimensions, three force components, contact and root stresses, safety factors | [C04 Spiral bevel](#c04) |
 | Build bevel solids and check unloaded tooth contact (TCA) | STEP parts and assembly, BREP parts, first contact positions and unloaded TE | [C05 Assembly](#c05) |
 | Analyse loaded bevel contact | Nodal finite element results for load sharing, loaded TE, incremental wheel-axis torsional stiffness and contact facets | [C05 Loaded contact](#c05) |
+| Size & verify NGW planetary robot joints | Requirements-driven tooth/package search, planet load sharing, sun–planet & planet–ring LTCA, stiffness, motor/thermal screening and two-stage series checks | [C07 Robot joints](#c07) |
 
 ## Available skills
 
@@ -30,25 +34,26 @@ Use a local Python solver through an agent to **compare cylindrical gear modific
 
 | Skill | Gear types | Kernel version | Independent project |
 | --- | --- | --- | --- |
-| [cylindrical-gear-analysis](skills/cylindrical-gear-analysis/SKILL.md) | External and internal spur or helical pairs | 0.4.0 | [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) |
+| [cylindrical-gear-analysis](skills/cylindrical-gear-analysis/SKILL.md) | External and internal spur or helical pairs | 0.5.0 | [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) |
 | [bevel-gear-design](skills/bevel-gear-design/SKILL.md) | Zero-offset straight and spiral bevel gears on intersecting axes | 0.10.0 | [Bevel Gear Design](https://github.com/Lilililiyyy/Bevel-Gear-Design) |
+| [robot-joint-design](skills/robot-joint-design/SKILL.md) | Single- and two-stage NGW planetary robot joint actuators | 0.8.2 | [Robot Joint Design](https://github.com/Lilililiyyy/robot-joint-design) |
 <!-- skills:end -->
 
-Both kernels are bundled. The default installation runs C01–C04 with plots. CAD, TCA and finite element analysis in [C05](#c05) require extra dependencies. The bevel workflow excludes hypoid gears. The figures below retain their original Chinese labels.
+All three kernels are bundled. The default installation (`numpy`, `scipy`, `matplotlib`) runs C01–C04, C06, and C07 with English or Chinese figures (`--lang en|zh`). CAD, TCA and finite element analysis in [C05](#c05) require extra dependencies and retain their original Chinese-labelled figures below. The bevel workflow excludes hypoid gears; the robot joint workflow targets zero-shift spur NGW planetary stages.
 
 ## Installation
 
 ### Install through an agent
 
-On a computer with Git and Python 3.10 or 3.11, send this request to Codex with local command execution enabled.
+On a computer with Git and Python 3.10–3.12, send this request to Codex or Claude Code with local command execution enabled.
 
 ```text
-Install both Codex skills from https://github.com/Lilililiyyy/gear-transmission-skills.git
+Install all three skills from https://github.com/Lilililiyyy/gear-transmission-skills.git
 Clone to a permanent directory or reuse an existing checkout. From the repository root, run
 bash scripts/update-codex-skills.sh --pull
 In Windows PowerShell use .\scripts\update-codex-skills.ps1 --pull instead.
 Run --check through the same entry point. Keep the checkout and the complete skill directories.
-Use the reported Python interpreter to run single_case.json with plots, then run replay.
+Use the reported Python interpreter to run single_case.json with English plots (--lang en), then run replay.
 Return the interpreter path, the report path and the passed field from replay.json.
 ```
 
@@ -158,7 +163,7 @@ At 100% load, all 12 geometry and 14 strength fields in the [full case](packages
 
 | Instantaneous pressure at the same phase and tooth pair | Loaded TE, stiffness, peak pressure and normal force |
 | :---: | :---: |
-| ![MASTA reference above and calculated pressure band below](docs/readme/helical-band.png) | ![Reference and calculated curves over three repetitions of one steady cycle](docs/readme/helical-cycle.png) |
+| ![MASTA reference above and calculated pressure band below](docs/readme/en/helical-band.png) | ![Reference and calculated curves over three repetitions of one steady cycle](docs/readme/en/helical-cycle.png) |
 
 The left plot uses mm along the contact line and μm across the band. The right plot repeats one steady cycle three times. Click either figure for the full resolution.
 
@@ -184,7 +189,7 @@ The [case](skills/bevel-gear-design/assets/spiral_17_47_case.json) uses a pinion
 
 | Pitch cones, dimensions and mesh forces | Stress comparison, relative differences and safety factors |
 | :---: | :---: |
-| ![Pitch cones, principal dimensions and tangential, radial and axial forces](docs/readme/spiral-forces.png) | ![Stress differences against MASTA and safety factors against design minima](docs/readme/spiral-strength.png) |
+| ![Pitch cones, principal dimensions and tangential, radial and axial forces](docs/readme/en/spiral-forces.png) | ![Stress differences against MASTA and safety factors against design minima](docs/readme/en/spiral-strength.png) |
 
 <details>
 <summary>Check the input, calculate nominal strength and replay</summary>
@@ -226,6 +231,58 @@ The first run produces the figures above and `output/straight-tca/calculation/ca
 > [!IMPORTANT]
 > In v0.8.0, using `--through ltca --plots` or `--contact-diagnostics` for this nine-position case can stop plotting when the TE components fail the total TE check. The commands above separate unloaded plotting from the loaded solve. The figures show unloaded contact. Use the numerical output for loaded results.
 
+<a name="c06"></a>
+
+### C06 · Dual-axis adaptive discretisation check for cylindrical LTCA
+
+Bundling [Cylindrical Gear LTCA 0.5.0](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) adds `gear-design adaptive` to sweep strip count and mesh phases automatically until consecutive changes on both axes meet the relative + absolute tolerances. On the [single-condition case](skills/cylindrical-gear-analysis/assets/single_case.json) (`space_levels=[11, 21, 41, 81]`, `phase_levels=[8, 16, 32, 64]`, 2% relative tolerance), convergence passes in round 1 (5 unique solves) at **41 strips × 32 phases** (max tolerance ratio `0.3279` in strips and `0.7008` in phases): **878.43 MPa** strip-centre peak pressure, **2.952 μm** peak-to-peak normal TE, and **508.96 N/μm** mean normal stiffness, with `replay` verified.
+
+![Dual-axis strip and phase adaptive convergence check on the 28/56 spur case](docs/readme/en/adaptive-convergence.png)
+
+<details>
+<summary>Run adaptive convergence and replay</summary>
+
+```bash
+python -m gear_transmission adaptive skills/cylindrical-gear-analysis/assets/single_case.json --output output/adaptive --plots --lang en
+python -m gear_transmission replay output/adaptive --output output/adaptive-replay
+```
+
+Inspect `adaptive/report.md`, `adaptive/study.json`, and `plots/08_adaptive_convergence.png`.
+
+</details>
+
+<a name="c07"></a>
+
+### C07 · NGW planetary robot joint sizing and duty-cycle verification
+
+The new `robot-joint-design` skill bundles [Robot Joint Design 0.8.2](https://github.com/Lilililiyyy/robot-joint-design) (sharing this library's verified `gear_contact 0.5.0` snapshot) for requirements-driven NGW sizing, single-stage duty-cycle analysis, and two-stage series calculations using only default dependencies.
+
+- **Requirements-driven sizing (MN8014 7.2:1, 18 N·m peak, Ø112 × 73 mm envelope)**: [mn8014_design_requirements.json](skills/robot-joint-design/assets/mn8014_design_requirements.json) enumerates **288** combinations and fully evaluates **7** in rank order (the first 6 exceed the 60 MPa flank pressure ceiling) to select **`g0146` (25/65/155 teeth, 3 planets, m = 0.5 mm, b = 16 mm)**: Ø96.75 × 63.5 mm envelope, **79.86 g** gear blank mass, **57.88 MPa** peak contact pressure, and **428.40 N·m/rad** minimum output stiffness. Independent replay verifies all 24 contact arrays.
+- **34-segment duty cycle (DFKI 6:1 pendulum)**: [dfki_pendulum_case.json](skills/robot-joint-design/assets/dfki_pendulum_case.json) (20/40/100 teeth, 3 planets, m = 0.5 mm, b = 5 mm) converges across all 34 operating points and passes all 14 configured checks: max load-share factor **1.844**, peak contact pressure **827.2 MPa** (sun–planet) / **334.5 MPa** (planet–ring), min. output stiffness **23,432 N·m/rad**, deterministic angle budget **5.99 arcmin**, and periodic peak motor/gearbox temperatures **28.94 / 27.64 °C**. Independent replay verifies all **204** contact arrays.
+
+| MN8014 candidate screening (288 → 7 evaluated → selected) | DFKI 6:1 peak-load tooth-pass contact maps (4 flanks) |
+| :---: | :---: |
+| ![MN8014 requirements-driven NGW selection trade-off](docs/readme/en/robot-joint-design.png) | ![DFKI 6:1 tooth-pass contact pressure maps across sun, planet and ring flanks](docs/readme/en/robot-joint-contact.png) |
+
+<details>
+<summary>Run requirements sizing, DFKI duty-cycle analysis, two-stage NGW and replay</summary>
+
+```bash
+# 1) Requirements-driven sizing + replay (24 contact arrays checked)
+gear-robot-joint run skills/robot-joint-design/assets/mn8014_design_requirements.json --output output/mn8014 --plots --lang en
+gear-robot-joint replay output/mn8014 --output output/mn8014-replay
+
+# 2) DFKI 6:1 pendulum full 34-segment check + replay (204 contact arrays checked; full run takes a few minutes)
+gear-robot-joint run skills/robot-joint-design/assets/dfki_pendulum_case.json --output output/dfki --plots --lang en
+gear-robot-joint replay output/dfki --output output/dfki-replay
+
+# 3) Two-stage series NGW check (20:1 ratio) + replay
+gear-robot-joint run skills/robot-joint-design/assets/two_stage_ngw.json --output output/two-stage
+gear-robot-joint replay output/two-stage --output output/two-stage-replay
+```
+
+</details>
+
 ## Outputs and validation
 
 | Question | Where to look |
@@ -242,15 +299,21 @@ The first run produces the figures above and `output/straight-tca/calculation/ca
 
 | Topic | Resources |
 | --- | --- |
-| Installation and maintenance | [Installation](docs/installation_EN.md) · [Development](docs/development_EN.md) · [v0.8.0 checks](evaluations/skill-update-0.8.0.json) |
+| Installation and maintenance | [Installation](docs/installation_EN.md) · [Development](docs/development_EN.md) · [Contributing](CONTRIBUTING.md) · [Citation](CITATION.cff) · [v0.9.0 checks](evaluations/skill-update-0.9.0.json) |
 | Cylindrical gears (Chinese) | [Inputs and units](skills/cylindrical-gear-analysis/references/input-contract.md) · [Results](skills/cylindrical-gear-analysis/references/results.md) · [Plots and full case](skills/cylindrical-gear-analysis/references/new-workflow.md) |
 | Bevel gears (Chinese) | [Inputs and stages](skills/bevel-gear-design/references/input-contract.md) · [Runtime](skills/bevel-gear-design/references/runtime.md) · [Results and limits](skills/bevel-gear-design/references/results.md) · [Source map](docs/bevel-source-map.json) |
+| Robot joints (Chinese) | [Inputs and modes](skills/robot-joint-design/references/input-contract.md) · [Runtime](skills/robot-joint-design/references/runtime.md) · [Results and limits](skills/robot-joint-design/references/results.md) · [Source map](docs/robot-joint-source-map.json) |
 
 ## License and commercial licensing
 
-This project is licensed under [AGPL-3.0-only](LICENSE). For proprietary or closed-source integration, [contact the author](https://github.com/Lilililiyyy) to discuss a commercial license.
+This project is licensed under [AGPL-3.0-only](LICENSE). For proprietary or closed-source integration, see [COMMERCIAL.md](COMMERCIAL.md) or [contact the author](https://github.com/Lilililiyyy).
 
 ## Changelog
+
+- **2026-12-27 · v0.9.0**
+  - Added the third core skill `robot-joint-design`, bundling [Robot Joint Design 0.8.2](https://github.com/Lilililiyyy/robot-joint-design) (commit `e996078`, sharing this library's verified `gear_contact 0.5.0` snapshot) with the `gear-robot-joint` CLI for single-stage NGW analysis, requirements-driven sizing, two-stage series checks, and full contact-array replay.
+  - Updated the cylindrical LTCA kernel to `0.5.0` (commit `9f7c9d6`), adding `gear-design adaptive` dual-axis strip/phase convergence checks with plots, `case.refine_boundaries` local boundary bisection, and strong-misalignment Newton-direction fixes.
+  - Added `--lang zh|en` bilingual plotting across all three skills (verified zero untranslated CJK text in English SVGs), refreshed `README_EN.md` figures in English, upgraded `scripts/run_*.py` launchers for automatic installed/venv interpreter discovery, added `.claude-plugin/plugin.json`, `CITATION.cff`, `COMMERCIAL.md`, and `CONTRIBUTING.md`, and enabled Python 3.12 CI support.
 
 - **2026-12-12 · v0.8.0**
   - Corrected bearing stiffness conversion. Rerun original requests that used `stiffness_n_per_mm` or `stiffness_n_per_um`. Direct N/m inputs are unaffected.
@@ -264,16 +327,16 @@ This project is licensed under [AGPL-3.0-only](LICENSE). For proprietary or clos
 
 - **2026-11-12 · v0.6.0**
 
-  - 接入圆柱LTCA 0.3.0：保留固定版本响应回归、多工况收敛矩阵及原组件对标的独立状态。
-  - 比较请求新增 `study.pressure_metric=center|endpoint`，默认中心压力；所选指标贯穿约束、Pareto、报告、方案比较图、独立复算和只读重绘。
-  - 端点指标缺少实际数据时明确拒绝，原中心／端点数组和单位保持不变；快照按来源提交、逐文件哈希和函数行段登记。
-  - 快照直接读取固定 Git 提交字节，避免检出换行影响来源哈希。[本地验收](evaluations/ltca-first-round-0.6.0.json)：103项内核测试、50项适配测试及10案响应回归通过；三类工况仍存在离散敏感性，保留未收敛状态。
+  - Integrated cylindrical LTCA 0.3.0 while keeping fixed-version response regression, multi-case convergence matrices, and original-component benchmarks recorded separately.
+  - Added `study.pressure_metric=center|endpoint` (default `center`) to comparison requests; the selected metric drives constraints, Pareto screening, reports, comparison plots, independent reruns, and read-only replotting.
+  - Rejected endpoint selection explicitly when real endpoint data are missing while keeping original centre/endpoint arrays and units unchanged; pinned snapshots by source commit, per-file SHA256, and function line ranges.
+  - Read snapshot bytes directly from pinned Git commits so checkout line-ending conversion cannot alter source hashes. [Local acceptance](evaluations/ltca-first-round-0.6.0.json): 103 kernel tests, 50 adapter tests, and 10 response regressions passed; three sensitive regimes retained unconverged status.
 
 - **2026-11-12 · v0.5.1**
 
-  - 修复发布校验与README展示格式不一致的问题：保留Release徽章和四列技能表，不再要求已删除的库版本说明区块及状态列。
-  - 内核版本继续从快照同步；固定提交与文件哈希保留在快照清单，发布说明继续列出内核提交。
-  - 增加四列表格、只读检查及重复同步回归检查；计算内核和历史发布记录不变。
+  - Aligned release checks with the README layout: kept the Release badge and four-column skill table without requiring removed library-version blocks or status columns.
+  - Kept kernel versions synchronized from snapshots, retained pinned commits and file hashes in snapshot manifests, and continued listing kernel commits in release notes.
+  - Added regression checks for the four-column table, read-only validation, and idempotent synchronization; computational kernels and historical release records were unchanged.
 
 - **2026-11-02 · v0.5.0**
 

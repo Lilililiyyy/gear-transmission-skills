@@ -171,7 +171,10 @@ def solve_contact(gaps_m, compliance_m_per_n, total_force_n: float, *,
             block = full_hessian[np.ix_(indices, indices)]
             factor = cho_factor(block, lower=True, check_finite=False)
             inverse_one = cho_solve(factor, np.ones(indices.size), check_finite=False)
-            inverse_gradient = cho_solve(factor, gradient[indices], check_finite=False)
+            # 在单纯形切空间 sum(d)=0 上，自由集梯度减去常数均值不改变牛顿方向与方向导数；
+            # 先去均值再回代，避免接近收敛时常数偏置与微小残差相减导致舍入抵消。
+            centered = gradient[indices]-float(np.mean(gradient[indices]))
+            inverse_gradient = cho_solve(factor, centered, check_finite=False)
             lam = float(np.sum(inverse_gradient)/np.sum(inverse_one))
             direction = np.zeros_like(x)
             direction[indices] = lam*inverse_one-inverse_gradient
@@ -180,8 +183,8 @@ def solve_contact(gaps_m, compliance_m_per_n, total_force_n: float, *,
                 break
             free[blocked] = False
             removed += int(np.count_nonzero(blocked))
-        slope = float(gradient@direction)
-        if slope >= 0:
+        slope = float(centered@direction[indices])
+        if not np.isfinite(slope) or slope >= 0:
             raise ContactConvergenceError("接触牛顿方向未下降；请检查局部压陷导数与互补能的一致性")
         negative = direction < -1e-16
         alpha = min(1.0, float(np.min(-x[negative]/direction[negative]))) if np.any(negative) else 1.0

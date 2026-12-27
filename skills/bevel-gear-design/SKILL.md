@@ -1,6 +1,6 @@
 ---
 name: bevel-gear-design
-description: 调用独立重建计算内核，完成零偏置直齿、弧齿锥齿轮的几何、啮合力、名义强度、实际齿面与CAD、无载TCA及节点FE承载接触分析，保存输入、原始结果并独立复算。用于锥齿轮参数设计、已给方案校核及接触分析；不适用于准双曲面、圆柱齿轮或未经建模的整机寿命与噪声预测。
+description: 调用独立重建计算内核，完成零偏置直齿、弧齿锥齿轮的几何、啮合力、名义强度、实际齿面与CAD、无载TCA及节点FE承载接触分析，保存输入、原始结果（支持中英文图表）并独立复算。适用：straight & spiral bevel gear design, mesh forces, nominal contact/root strength, STEP/BREP CAD, unloaded TCA, nodal FE LTCA. 不适用于准双曲面、圆柱齿轮或未经建模的整机寿命与噪声预测。
 license: AGPL-3.0-only
 ---
 
@@ -22,11 +22,11 @@ license: AGPL-3.0-only
 
 ```text
 python <本Skill绝对目录>/scripts/run_bevel.py check <案例.json> --through strength
-python <本Skill绝对目录>/scripts/run_bevel.py run <案例.json> --through strength --output <新结果目录> --plots
+python <本Skill绝对目录>/scripts/run_bevel.py run <案例.json> --through strength --output <新结果目录> --plots --lang zh
 python <本Skill绝对目录>/scripts/run_bevel.py replay <原结果目录> --output <新复算目录>
 ```
 
-`--through` 可选 `geometry`、`strength`、`cad`、`tca`、`ltca`，默认 `strength`。后续阶段执行前置阶段，不能把名义强度输出当作已运行LTCA。`check` 实际校核代数几何及所选评级输入，不执行CAD、接触平衡或有限元。
+英文图表可传 `--lang en`（结果清单位于 `figures/en/manifest.json`）。`--through` 可选 `geometry`、`strength`、`cad`、`tca`、`ltca`，默认 `strength`。后续阶段执行前置阶段，不能把名义强度输出当作已运行LTCA。`check` 实际校核代数几何及所选评级输入，不执行CAD、接触平衡或有限元。
 
 需要检查原始接触面片或积分点时，在 `run --through ltca` 或相应的 `replay` 中加 `--contact-diagnostics`，该选项同时启用绘图。弧齿接触斑诊断还需制造工作面网格和至少三个实际姿态。查看 `figures/zh/manifest.json` 中的绘图清单和省略原因，按原始离散结果解释诊断图。
 

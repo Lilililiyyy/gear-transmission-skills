@@ -1,0 +1,5 @@
+{
+  "space_levels": [11, 21, 41, 81, 161],
+  "phase_levels": [8, 16, 32, 64, 128],
+  "relative_tolerance": 0.02
+}

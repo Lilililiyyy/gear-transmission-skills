@@ -1,0 +1,4 @@
+interface:
+  display_name: "机器人关节 NGW 设计与校核"
+  short_description: "单/双级 NGW 行星机器人关节需求选型、分载、内外啮合 LTCA、热与刚度校核及独立复算"
+  default_prompt: "使用 $robot-joint-design 对这组机器人关节需求或 NGW 方案做校核与选型，确认 SI 单位与边界，实际计算并独立复算。"

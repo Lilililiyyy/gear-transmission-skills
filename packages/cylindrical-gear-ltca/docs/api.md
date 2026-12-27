@@ -20,7 +20,9 @@ plot_contact_pass_comparison(results, "output/contact_comparison")
 
 ## 计算调用
 
-`analyze_pair(pair, *, torque_n_m, material_pinion, material_wheel, modification_pinion, modification_wheel, misalignment_m, phases, strips, phase_offset, elastic_mode, local_contact, iso_settings, extended_contact_settings, local_reference_depths_m, compliance_provider, boundary_gap, shaft_system)`。
+`analyze_pair(pair, *, torque_n_m, material_pinion, material_wheel, modification_pinion, modification_wheel, misalignment_m, phases, strips, phase_offset, elastic_mode, local_contact, iso_settings, extended_contact_settings, local_reference_depths_m, compliance_provider, boundary_gap, shaft_system, refine_boundaries=False)`。
+
+按接触边界二分、双轴加密、结果归档和复算见[自适应离散](adaptive.md)。启用局部二分后，`strips` 是每条线的初始条带数，实际单元数按 `cell_offsets` 读取。
 
 `shaft_system` 可在内置齿梁模式下将两根阶梯轴和线性轴承的变形反馈到接触协调。参数、坐标、输出及复算命令见[轴系耦合](shaft_bearing_coupling.md)。
 

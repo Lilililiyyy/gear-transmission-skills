@@ -47,20 +47,26 @@ def main():
     mapping_path = root/'docs/source-map.json'
     mapping = json.loads(mapping_path.read_text(encoding='utf-8'))
     example_symbols = {
+        'gear_contact/adaptive.py': ['validate_adaptive_settings', 'AdaptiveResult', 'analyze_adaptive', 'analyze_adaptive_config'],
+        'gear_contact/convergence.py': ['metrics_from_arrays', 'compare_metrics', 'check_result', 'resolution_sample'],
+        'gear_contact/io.py': ['export_adaptive'],
         'gear_contact/design.py': ['DesignStudy', 'compare_designs', 'robust_design_search', 'sweep_parameter', '_selected_pressure_pa'],
         'gear_contact/contact_display.py': ['contact_pass_data', 'draw_contact_pass', 'plot_contact_pass_comparison', 'load_plot_result'],
         'gear_contact/config.py': ['_shaft_from_config'],
         'gear_contact/shaft.py': ['ShaftSegment', 'LinearBearing', 'Shaft', 'ShaftSystem', '_element_stiffness',
                                   'solve_shaft', '_ShaftCoupling'],
         'examples/response_regression.py': ['response_values', 'validate_baseline', 'compare_response', 'run'],
-        'examples/check_convergence_matrix.py': ['case_config', 'metrics_from_arrays', 'compare_metrics', 'run', 'exit_code'],
+        'examples/check_convergence_matrix.py': ['case_config', 'run', 'exit_code'],
         'examples/run_cylindrical_workflow.py': ['prepare_case', 'calculate_case', 'run'],
         'examples/case_contact_plotting.py': ['repeat_cycle_for_display', '_project_line_samples', 'plot_case_contact'],
         'examples/case_native_contact_plotting.py': ['project_contact_pass_samples', 'plot_native_contact_comparison'],
         'examples/case_geometry_plotting.py': ['plot_case_geometry'],
         'examples/case_sensitivity.py': ['run_case_sensitivity'],
     }
-    records = {(r['source_file'], r['symbol']): r for r in mapping['symbols']}
+    relocated = {('examples/check_convergence_matrix.py', 'metrics_from_arrays'),
+                 ('examples/check_convergence_matrix.py', 'compare_metrics')}
+    records = {(r['source_file'], r['symbol']): r for r in mapping['symbols']
+               if (r['source_file'], r['symbol']) not in relocated}
     for name, symbols in example_symbols.items():
         for symbol in symbols:
             records.setdefault((name, symbol), {'source_project': 'cylindrical-gear-ltca',

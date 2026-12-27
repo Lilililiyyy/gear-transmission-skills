@@ -2,7 +2,7 @@
 
 [简体中文](development.md)
 
-This library maintains agent workflows and access to computational capabilities. Independent projects maintain models, algorithms, complete APIs, and examples. The currently integrated project is [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA).
+This library maintains agent workflows and access to computational capabilities. Independent projects maintain models, algorithms, complete APIs, and examples. The currently integrated projects are [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA), [Bevel Gear Design](https://github.com/Lilililiyyy/Bevel-Gear-Design), and [Robot Joint Design](https://github.com/Lilililiyyy/robot-joint-design).
 
 ## Versions and releases
 
@@ -15,7 +15,7 @@ python scripts/release.py --sync
 python scripts/release.py --check
 ```
 
-`--sync` 更新项目标记、插件清单及两份 README 四列技能表中的内核版本；技能能力文字仍在对应语言表格维护。README 用 GitHub Release 徽章展示已发布的库版本，不再维护独立版本说明区块或状态列。内核的固定提交和文件哈希以快照清单为准，发布说明继续列出提交链接。两种内核同步脚本也会调用该工具。`--check` 只读检查，CI 另外用 `--check-installed` 核对安装元数据及实际导入版本。
+`--sync` updates the project marker, Codex and Claude plugin manifests, and kernel version columns in both bilingual four-column README skill tables; capability descriptions remain maintained in each language table. Both READMEs display the released library version via the GitHub Release badge instead of separate version sections or status columns. Pinned commits and file hashes remain authoritative in the snapshot manifests and release notes. All kernel synchronization scripts call this tool automatically. `--check` performs a read-only check, and CI additionally runs `--check-installed` to verify installed metadata and imported versions.
 
 Use patch increments for compatible fixes and minor increments for new skills, interfaces or features. During `0.x`, incompatible changes also increment the minor version and document migration. Establish `1.0.0` when the public interface is stable, then use major increments for incompatible changes. Kernel updates explain whether numerical results change and which validation applies.
 
@@ -27,7 +27,9 @@ Successful main-branch CI creates `vX.Y.Z` and a bilingual GitHub Release from t
 |---|---|
 | `skills/<skill-name>/` | Task triggers, workflows, resources, and deliverables |
 | `src/gear_transmission/` | Explicit unit conversion, input validation, function invocation, reports, and independent reruns |
-| `packages/cylindrical-gear-ltca/` | Byte-preserved snapshot of the independent reconstructed computational kernel |
+| `packages/cylindrical-gear-ltca/` | Byte-preserved snapshot of the cylindrical LTCA kernel (0.5.0) |
+| `packages/bevel-gear-design/` | Byte-preserved snapshot of the bevel gear design kernel (0.10.0); see `bevel-source-map.json` |
+| `packages/robot-joint-design/` | Byte-preserved snapshot of the NGW robot joint kernel (0.8.2, sharing `gear_contact`); see `robot-joint-source-map.json` |
 | `tests/` | Automated checks for input adaptation, raw arrays, failure states, and recomputation |
 | `evaluations/` | Scenario lists, actual acceptance records, and independent agent-use records |
 

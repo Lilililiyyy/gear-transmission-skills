@@ -4,13 +4,29 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gear-transmission-skills"
-version = "0.8.0"
-description = "齿轮传动设计 Skill 库：保留独立计算内核与可复算工程流程"
+version = "0.9.0"
+description = "Open-source AI Agent Skills & verified Python solvers for cylindrical gear LTCA, bevel gear design, and NGW robot joint actuators"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
+keywords = ["gear-design", "ltca", "bevel-gear", "planetary-gear", "robot-joint", "mechanical-engineering", "agent-skills"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Manufacturing",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
 dependencies = ["numpy>=1.24", "scipy>=1.10"]
+
+[project.urls]
+Homepage = "https://github.com/Lilililiyyy/gear-transmission-skills"
+Repository = "https://github.com/Lilililiyyy/gear-transmission-skills"
+Issues = "https://github.com/Lilililiyyy/gear-transmission-skills/issues"
 
 [project.optional-dependencies]
 plots = ["matplotlib>=3.6"]
@@ -19,17 +35,19 @@ bevel-contact = ["cadquery-ocp>=7.7.2,<7.8", "gmsh>=4.13,<4.14", "vtk>=9.3,<9.4"
 [project.scripts]
 gear-design = "gear_transmission.cli:main"
 gear-bevel = "gear_transmission.bevel_cli:main"
+gear-robot-joint = "gear_transmission.robot_joint_cli:main"
 
 [tool.setuptools]
-packages = ["gear_transmission", "gear_contact", "gear_ltca_snapshot", "bevel_gear"]
+packages = ["gear_transmission", "gear_contact", "gear_ltca_snapshot", "bevel_gear", "robot_joint"]
 
 [tool.setuptools.package-dir]
 gear_transmission = "src/gear_transmission"
 gear_contact = "packages/cylindrical-gear-ltca/gear_contact"
 gear_ltca_snapshot = "packages/cylindrical-gear-ltca"
 bevel_gear = "packages/bevel-gear-design/bevel_gear"
+robot_joint = "packages/robot-joint-design/robot_joint"
 
 [tool.setuptools.package-data]
-gear_transmission = ["kernel_snapshot.json", "bevel_snapshot.json"]
+gear_transmission = ["kernel_snapshot.json", "bevel_snapshot.json", "robot_joint_snapshot.json"]
 bevel_gear = ["assets/*.html"]
 gear_ltca_snapshot = ["LICENSE", "pyproject.toml", "constraints.txt", "gear_contact/*.py", "docs/*.md", "examples/*.py", "examples/*.json", "examples/masta_reference/*"]

@@ -1,0 +1,48 @@
+{
+  "source": {
+    "title": "机器人关节双级 NGW 传动的构型与速比分配",
+    "author": "Archer 阿彻，机刃智纪",
+    "date": "2026-12-12",
+    "pdf_sha256": "a6975b50ae2654a16a666e123d5f2d1d0e284f5b95a627878e0d846ed538f76b",
+    "scope": "图 2、表 9 为无损均载主例。表 2 只核对齿数。表 3 与第 2.4 节组合为嵌入式改型。表 6 仅取行星机构。"
+  },
+  "motor_torque_n_m": 1.0,
+  "stages_A": [
+    {"sun_teeth": 18, "planet_teeth": 27, "ring_teeth": 72, "planet_count": 3, "module_m": 0.001},
+    {"sun_teeth": 24, "planet_teeth": 24, "ring_teeth": 72, "planet_count": 3, "module_m": 0.001}
+  ],
+  "assumptions": {
+    "scope": "压力角为各齿组的筛查假设。表 9 未列齿宽，8 mm 仅供本文补充的分级接触计算。",
+    "pressure_angle_rad": 0.3490658503988659,
+    "comparison_face_width_m": 0.008
+  },
+  "contact_demo": {
+    "scope": "合成工况。三行星采用相同销刚度，理想对中，各齿面取相同齿向鼓形。另对 A 的二级施加路径间隙。",
+    "material": {"youngs_modulus_pa": 210000000000.0, "poisson_ratio": 0.3},
+    "phases": 64,
+    "strips": 25,
+    "lead_crown_per_member_m": 0.000001,
+    "initial_mesh_stiffness_n_per_m": 100000000.0,
+    "pin_stiffness_n_per_m": 100000000.0,
+    "sun_radial_stiffness_n_per_m": 100000000.0,
+    "perturbed_A_stage2_path_gaps_m": [0, 0.0000015, 0.0000015]
+  },
+  "embedded_knee": {
+    "scope": "齿数、行星数和齿宽来自表 3，模数、轮毂内径和齿圈外径取第 2.4 节改型假设。",
+    "stages": [
+      {"sun_teeth": 16, "planet_teeth": 20, "ring_teeth": 56, "planet_count": 4, "module_m": 0.0006, "face_width_m": 0.0065},
+      {"sun_teeth": 12, "planet_teeth": 18, "ring_teeth": 48, "planet_count": 4, "module_m": 0.0012, "face_width_m": 0.008}
+    ],
+    "rotor_hub_bore_m": 0.0416,
+    "first_ring_outer_diameter_m": 0.04,
+    "alternative_first_module_m": 0.001
+  },
+  "exoskeleton_stages": [
+    {"sun_teeth": 24, "planet_teeth": 38, "ring_teeth": 100, "planet_count": 4, "module_m": 0.0005, "face_width_m": 0.005},
+    {"sun_teeth": 24, "planet_teeth": 28, "ring_teeth": 80, "planet_count": 4, "module_m": 0.0008, "face_width_m": 0.008}
+  ],
+  "lower_leg_teeth": [
+    {"sun_teeth": 18, "planet_teeth": 14, "ring_teeth": 60},
+    {"sun_teeth": 16, "planet_teeth": 20, "ring_teeth": 60}
+  ]
+}

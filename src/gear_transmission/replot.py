@@ -5,13 +5,15 @@ from pathlib import Path
 from gear_contact.contact_display import load_plot_result
 from gear_contact.io import write_json
 
-from .plotting import plot_result, plot_cycles, plot_contact_pass_comparison
+from .plotting import (plot_adaptive_convergence, plot_contact_pass_comparison_localized,
+                       plot_cycles, plot_design_study_localized, plot_result, validate_language)
 from .protocol import read_json
 from .workflow import artifact_hashes, identity, sha256
 
 
-def replot_run(directory, output):
+def replot_run(directory, output, *, lang='zh'):
     """允许旧版本结果按新版显示规则重绘；代码版本变化不被冒充数值复算。"""
+    validate_language(lang)
     directory, output = Path(directory).resolve(), Path(output).resolve()
     run = read_json(directory/'run.json')
     if (run.get('schema') != 'gear_ltca_run_v1' or run.get('status') != 'completed'
@@ -28,27 +30,30 @@ def replot_run(directory, output):
     before = identity()
     output.mkdir(parents=True, exist_ok=False)
     record = {'schema': 'gear_ltca_plot_v1', 'status': 'running', 'solver_executed': False,
-              'numerical_replay_performed': False, 'source_run_sha256': sha256(directory/'run.json'),
+              'numerical_replay_performed': False, 'plot_language': lang,
+              'source_run_sha256': sha256(directory/'run.json'),
               'source_identity': run['identity'], 'plotting_identity': before, 'cases': []}
     groups = defaultdict(dict)
     try:
         for index, (case, view) in enumerate(zip(run['cases'], views), 1):
             relative = f'cases/case_{index:03d}/plots'
-            metrics = plot_result(view, output/relative)
+            metrics = plot_result(view, output/relative, lang=lang)
             record['cases'].append({'design': case['design'], 'directory': relative, 'summary': view.summary,
                 'source_arrays_sha256': sha256(directory/case['directory']/'arrays.npz'), 'plot_definitions': metrics})
             groups[case['operating_point']][case['design']] = view
         for index, candidates in enumerate(groups.values(), 1):
-            plot_cycles(candidates, output/f'plots/point_{index:03d}')
-            plot_contact_pass_comparison(candidates, output/f'plots/point_{index:03d}')
+            plot_cycles(candidates, output/f'plots/point_{index:03d}', lang=lang)
+            plot_contact_pass_comparison_localized(candidates, output/f'plots/point_{index:03d}', lang=lang)
         if (directory/'study.json').is_file():
             from gear_contact import DesignStudy
-            from gear_contact.plotting import plot_design_study
             saved = read_json(directory/'study.json')
             study = DesignStudy({}, saved['rows'], saved['design_summary'], saved['pareto_names'],
                                 pressure_metric=saved.get('pressure_metric', 'center'))
-            plot_design_study(study, output/'plots/study')
+            plot_design_study_localized(study, output/'plots/study', lang=lang)
             record['pressure_metric'] = study.pressure_metric
+        if (directory/'adaptive/study.json').is_file():
+            record['adaptive_plot_files'] = plot_adaptive_convergence(
+                read_json(directory/'adaptive/study.json'), output/'plots', lang=lang)
         if identity() != before or artifact_hashes(directory) != run['artifacts']:
             raise RuntimeError('重绘期间源码或原始结果发生变化')
         record['status'] = 'completed'

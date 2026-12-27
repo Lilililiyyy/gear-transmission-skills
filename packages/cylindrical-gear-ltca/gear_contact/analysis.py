@@ -88,6 +88,23 @@ class _LocalLaw:
         return local_line_complementary_energy(forces, *self.args, **self.kwargs)
 
 
+def _boundary_masks(rotation):
+    """只在同一齿对内标记活动集切换两侧和受载线端，不跨齿拼接。"""
+    masks = {}
+    indices = rotation.grid.tooth_pair_index
+    for tooth in np.unique(indices):
+        active = rotation.solution.active_mask[indices == tooth]
+        mask = np.zeros_like(active)
+        changes = active[:-1] != active[1:]
+        mask[:-1] |= changes
+        mask[1:] |= changes
+        mask[0] |= active[0]
+        mask[-1] |= active[-1]
+        if np.any(mask):
+            masks[int(tooth)] = mask
+    return masks
+
+
 def analyze_pair(pair: GearPair, *, torque_n_m: float,
                  material_pinion: Material = Material(), material_wheel: Material = Material(),
                  modification_pinion=SurfaceModification(), modification_wheel=SurfaceModification(),
@@ -99,7 +116,8 @@ def analyze_pair(pair: GearPair, *, torque_n_m: float,
                  local_reference_depths_m=None,
                  compliance_provider: Callable | None = None,
                  boundary_gap: Callable | None = None,
-                 shaft_system: ShaftSystem | None = None) -> AnalysisResult:
+                 shaft_system: ShaftSystem | None = None,
+                 refine_boundaries: bool = False) -> AnalysisResult:
     """求一个均匀采样啮合周期的静态接触响应。
 
     torque_n_m 为已选齿面的非负载荷幅值；正反受载面的修形由调用方明确
@@ -115,6 +133,8 @@ def analyze_pair(pair: GearPair, *, torque_n_m: float,
     必须提供名义载荷，且local_contact必须False，避免重复计入压陷。
     shaft_system 可在齿梁路径叠加两根轴和线性轴承的柔度，扭矩
     参考截面由两根轴的 torque_node 指定。
+    refine_boundaries 为真时按每相位的首轮解在接触边界二分一次，重新
+    组装齿梁、支承和接触问题。strips 仍指每条线的初始条带数。
     """
     if not np.isfinite(torque_n_m) or torque_n_m < 0 or not np.isfinite(misalignment_m):
         raise ValueError("扭矩幅值必须非负有限，失准间隙必须有限")
@@ -126,6 +146,10 @@ def analyze_pair(pair: GearPair, *, torque_n_m: float,
         raise ValueError("起采相位必须为有限实数，以基节周期计")
     phase_offset = float(phase_offset) % 1.0
     iso_mode = elastic_mode in ("iso", "iso_love")
+    if not isinstance(refine_boundaries, bool):
+        raise ValueError("refine_boundaries 必须为布尔值")
+    if refine_boundaries and (iso_mode or compliance_provider is not None):
+        raise ValueError("局部条带二分仅支持内置齿梁柔度；ISO及延伸接触请用整体加密")
     if iso_mode:
         if local_contact:
             raise ValueError("ISO刚度已包含综合接触变形，必须显式设local_contact=False")
@@ -160,10 +184,8 @@ def analyze_pair(pair: GearPair, *, torque_n_m: float,
     zhi = min(pair.pinion.face_width_m/2, pair.axial_offset_m+pair.wheel.face_width_m/2)
     zmid = (zlo+zhi)/2
     centroids, concentrations, contact_fractions = [], [], []
-    for phase in phase_array:
-        extended = (extended_contact_grid(pair, float(phase), strips=strips, settings=extended_contact_settings)
-                    if extended_contact_settings is not None else None)
-        grid = extended.grid if extended is not None else contact_grid(pair, float(phase), strips=strips)
+
+    def solve_rotation(phase, grid, extended):
         if not iso_mode and (np.any(~np.isfinite(grid.curvature_per_m)) or np.any(grid.curvature_per_m <= 0)
                 or np.any(grid.radius_pinion_m <= 0) or np.any(grid.radius_wheel_m <= 0)):
             raise ValueError("接触网格含基圆尖点或非正组合曲率，局部线接触近似不适用；"
@@ -213,8 +235,26 @@ def analyze_pair(pair: GearPair, *, torque_n_m: float,
         if extended is not None:
             from .contact_pressure import extended_endpoint_pressure
             endpoint_pressure = extended_endpoint_pressure(extended, solution.forces_n, material_pinion, material_wheel)
-        rotations.append(RotationResult(grid, gaps, solution, line_load,
-                                        pressure_values, half_width_values, elastic_diagnostics, extended, endpoint_pressure))
+        return RotationResult(grid, gaps, solution, line_load, pressure_values, half_width_values,
+                              elastic_diagnostics, extended, endpoint_pressure)
+
+    for phase in phase_array:
+        extended = (extended_contact_grid(pair, float(phase), strips=strips, settings=extended_contact_settings)
+                    if extended_contact_settings is not None else None)
+        grid = extended.grid if extended is not None else contact_grid(pair, float(phase), strips=strips)
+        rotation = solve_rotation(phase, grid, extended)
+        if refine_boundaries:
+            masks = _boundary_masks(rotation)
+            parent_count = len(grid)
+            if masks:
+                grid = contact_grid(pair, float(phase), strips=strips, split_cells=masks)
+                rotation = solve_rotation(phase, grid, None)
+            rotation.elastic_diagnostics["boundary_refinement"] = {
+                "parent_cells": parent_count, "split_cells": len(grid) - parent_count,
+                "solves": 2 if masks else 1,
+            }
+        rotations.append(rotation)
+        solution, line_load = rotation.solution, rotation.line_load_n_per_m
         centroids.append(float(np.dot(solution.forces_n, grid.face_coordinate_m-zmid)/force) if force > 0 else 0.0)
         mean_load = force/float(np.sum(grid.widths_m))
         concentrations.append(float(np.max(line_load)/mean_load) if force > 0 else 0.0)
@@ -258,6 +298,8 @@ def analyze_pair(pair: GearPair, *, torque_n_m: float,
               "modification_wheel": modification_wheel,
               "external_compliance_provider": compliance_provider is not None,
               "external_boundary_gap": boundary_gap is not None}
+    if refine_boundaries:
+        inputs["refine_boundaries"] = True
     if iso_settings is not None:
         inputs["iso_settings"] = asdict(iso_settings)
     if extended_contact_settings is not None:

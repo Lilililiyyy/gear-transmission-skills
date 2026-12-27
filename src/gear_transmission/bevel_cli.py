@@ -15,7 +15,9 @@ def main(argv=None):
         command.add_argument('--through', choices=('geometry', 'strength', 'cad', 'tca', 'ltca'), default='strength', help='终止阶段，默认strength')
     for command in (run, replay):
         command.add_argument('--output', required=True, help='尚不存在的新结果目录')
-        command.add_argument('--plots', action='store_true', help='另存原内核的中文图表和SI源表')
+        command.add_argument('--plots', action='store_true', help='另存原内核图表和SI源表')
+        command.add_argument('--lang', choices=('zh', 'en'), default=None if command is replay else 'zh',
+                             help='图表语言：zh（默认）或 en')
         command.add_argument('--contact-diagnostics', action='store_true',
                              help='LTCA阶段同时绘图并输出原始接触面片或积分点诊断')
     run.add_argument('--reference', help='与同工况输入绑定的外部几何／强度参照JSON')
@@ -32,14 +34,14 @@ def main(argv=None):
                               scope='输入、代数几何及所选评级分支检查；未验证CAD或接触数值收敛')
             else:
                 result = run_case(case, args.output, through=args.through, plots=args.plots,
-                                  contact_diagnostics=args.contact_diagnostics,
+                                  contact_diagnostics=args.contact_diagnostics, lang=args.lang,
                                   reference=read_json(args.reference) if args.reference else None)
                 result = {key: result[key] for key in (
                     'status', 'through', 'analysis_completed', 'completed_stages',
                     'design_meets_stress_targets', 'reference_comparison')}
         else:
             result = replay_run(args.result, args.output, plots=args.plots,
-                                contact_diagnostics=args.contact_diagnostics)
+                                contact_diagnostics=args.contact_diagnostics, lang=args.lang)
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         return 1 if result.get('passed') is False else 0
     except Exception as error:

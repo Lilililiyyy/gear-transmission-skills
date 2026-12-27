@@ -128,6 +128,22 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '未提交修改'):
             INSTALLER.pull(clone)
 
+    def test_portable_launcher_discovers_receipt_python(self):
+        launcher = ROOT / 'skills/robot-joint-design/scripts/run_robot_joint.py'
+        spec = importlib.util.spec_from_file_location('portable_launcher_test', launcher)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        fake_root = self.directory / 'installed_skills'
+        fake_script = fake_root / 'robot-joint-design/scripts/run_robot_joint.py'
+        fake_script.parent.mkdir(parents=True)
+        fake_script.write_text('# fixture\n', encoding='utf-8')
+        fake_python = self.directory / 'python-fixture.exe'
+        fake_python.write_text('stub', encoding='utf-8')
+        (fake_root / INSTALLER.RECEIPT).write_text(
+            json.dumps({'python': str(fake_python)}), encoding='utf-8')
+        with patch.object(module, '__file__', str(fake_script)):
+            self.assertEqual(module._discover_python(), fake_python)
+
 
 if __name__ == '__main__':
     unittest.main()

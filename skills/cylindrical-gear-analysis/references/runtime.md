@@ -4,7 +4,9 @@
 
 本Skill随整个库统一发布，不独立编号。库版本通过 `gear_transmission.__version__` 查询；集成内核版本及固定提交见 README 技能表格和 `kernel_snapshot.json`。`gear_ltca_snapshot` 分发完整运行资源，运行时核验清单与实际导入内核的哈希。通用图、比较图及案例图共用源工程显示代码，独立项目后续更新仍须显式同步。
 
-建议Python 3.10／3.11；首版在Python 3.10.11、NumPy 1.26.4、SciPy 1.14.1、Matplotlib 3.7.1下验收。先尝试导入，不在已有可用环境中无故重新安装依赖。
+建议 Python 3.10–3.12（`constraints.txt` 在 3.10/3.11 锁定验收依赖，3.12+ 采用兼容区间）。先尝试导入，不在已有可用环境中无故重新安装依赖。
+
+本 Skill 的 `scripts/run_ltca.py` 会先尝试在当前 Python 中导入；若缺失依赖，会自动查找同级 `.gear-transmission-skills-install.json` 或仓库 `.venv` 解释器并转交执行，也兼容独立安装的 `gear-transmission-skills` 发行包或 `uvx`。
 
 未安装时，在完整项目根执行：
 

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import sync_bevel_snapshot as bevel
+from scripts import sync_robot_joint_snapshot as rjd
 
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p/'gear-skills.project.json').is_file())
@@ -77,6 +78,33 @@ class SnapshotSyncTests(unittest.TestCase):
             result = SYNC.committed_files(repo, commit, ['kernel.py', 'evidence.json'])
             self.assertEqual(result['kernel.py'], b'value = 1\n')
             self.assertEqual(result['evidence.json'], original_evidence)
+
+    def test_robot_joint_check_verifies_commit_bytes_and_examples(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('GEAR_SKILLS_TEST_TMP')) as directory:
+            root = Path(directory)
+            source = root / 'upstream'
+            (source / 'robot_joint').mkdir(parents=True)
+            (source / 'examples').mkdir()
+            (source / '.gitattributes').write_bytes(b'*.py text eol=lf\n*.json -text\n')
+            module = source / 'robot_joint/__init__.py'
+            module.write_bytes(b"__version__ = '0.8.2'\n")
+            for name in rjd.EXAMPLES:
+                (source / 'examples' / name).write_bytes(b'{}\r\n')
+            git = ['git', '-C', str(source)]
+            subprocess.run(git + ['init', '-q'], check=True)
+            subprocess.run(git + ['add', '.'], check=True)
+            subprocess.run(git + ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                                  'commit', '-qm', '固定机器人关节初始版本'], check=True)
+            (root / 'src/gear_transmission').mkdir(parents=True)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/release.py').touch()
+            with patch.object(rjd, 'root_path', return_value=source / '..'):
+                rjd.sync(source)
+                rjd.sync(source, check=True)
+                target = root / 'packages/robot-joint-design/robot_joint'
+                self.assertEqual((target / '__init__.py').read_bytes(), b"__version__ = '0.8.2'\n")
+                asset = root / 'skills/robot-joint-design/assets' / rjd.EXAMPLES[0]
+                self.assertEqual(asset.read_bytes(), b'{}\r\n')
 
 
 if __name__ == '__main__':

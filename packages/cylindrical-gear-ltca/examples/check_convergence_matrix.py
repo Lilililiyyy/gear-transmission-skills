@@ -1,7 +1,8 @@
 """新写验证工具：多工况空间／相位离散矩阵，不改变计算内核或验收阈值。
 
-分别固定另一离散轴，保存实际输入、原始数组与平衡残差。所谓通过仅指
-所列各相邻级的指标变化满足 abs + rel*|细级值|，不是连续解误差上界、
+默认执行原有五案；亦可选配内斜齿强偏载与阶梯轴线性轴承耦合两项代表性
+工况。分别固定另一离散轴，保存实际输入、原始数组与平衡残差。所谓通过
+仅指所列各相邻级的指标变化满足 abs + rel*|细级值|，不是连续解误差上界、
 标准认证或实物验证。quick 只检查管道，正式收敛状态始终为 null。
 """
 from __future__ import annotations
@@ -11,7 +12,6 @@ from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
-import importlib.util
 import json
 import math
 from pathlib import Path
@@ -28,11 +28,22 @@ if str(PROJECT) not in sys.path:
 
 from gear_contact import Gear, GearPair, SurfaceModification, analyze_config, export_result
 from gear_contact.io import write_json
+from gear_contact.convergence import (
+    DEFAULT_ABSOLUTE_TOLERANCES, _count, _levels, _tolerances, check_result, compare_metrics, metrics_from_arrays,
+)
 
-_SPEC = importlib.util.spec_from_file_location("convergence_equilibrium_checks", PROJECT / "examples/validate_cases.py")
-_CHECKS = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_CHECKS)
-check_result = _CHECKS.check_result
+DEFAULT_CASES = (
+    "combined_spur",
+    "internal_helical",
+    "low_load",
+    "edge_misalignment",
+    "iso_love_18_77",
+)
+
+OPTIONAL_CASES = (
+    "internal_helical_edge_misalignment",
+    "shaft_bearing_coupled",
+)
 
 CASE_LABELS = {
     "combined_spur": "外直齿组合修形，80 N·m",
@@ -40,21 +51,12 @@ CASE_LABELS = {
     "low_load": "外直齿组合修形低载，0.8 N·m",
     "edge_misalignment": "外直齿鼓形与100 μm强失准边缘承载，80 N·m",
     "iso_love_18_77": "18/77 ISO/Love延伸接触及中心／端点压力",
+    "internal_helical_edge_misalignment": "内斜齿鼓形与100 μm强失准边缘偏载，80 N·m",
+    "shaft_bearing_coupled": "外斜齿与阶梯轴线性轴承耦合，80 N·m",
 }
-
-# 各指标绝对门槛采用其SI单位，近零时不使用任意极小分母放大相对误差。
-DEFAULT_ABSOLUTE_TOLERANCES = {
-    "te_peak_to_peak_m": 1e-10,
-    "mean_mesh_stiffness_n_per_m": 100.,
-    "max_center_pressure_pa": 1e4,
-    "max_endpoint_pressure_pa": 1e4,
-    "max_line_load_n_per_m": 1.,
-    "mean_active_contact_length_m": 1e-8,
-}
-
 
 def case_config(case_id):
-    """返回独立可复算配置；18/77沿用原名义扭矩与LTCA乘子，不重复放大。"""
+    """返回独立可复算配置；18/77沿用原名义扭矩与LTCA乘子，轴系案复用现成JSON。"""
     if case_id not in CASE_LABELS:
         raise ValueError("未知矩阵案例：" + str(case_id))
     if case_id == "iso_love_18_77":
@@ -64,7 +66,13 @@ def case_config(case_id):
         config["torque_n_m"] = nominal * case["loading"]["ltca_torque_multiplier"]
         config["iso_settings"]["nominal_pinion_torque_n_m"] = nominal
         return config
-    internal = case_id == "internal_helical"
+    if case_id == "shaft_bearing_coupled":
+        # 直接复用既有阶梯轴线性轴承案例并深拷贝，避免与轴系变形重复叠加几何失准。
+        config = deepcopy(json.loads((PROJECT / "examples/shaft_bearing_case.json").read_text(encoding="utf-8")))
+        config.setdefault("elastic_mode", "coupled")
+        config.setdefault("local_contact", True)
+        return config
+    internal = case_id in ("internal_helical", "internal_helical_edge_misalignment")
     beta = .18 if internal else 0.
     pair = GearPair(Gear(28, .0025, .025, helix_angle_rad=beta),
                     Gear(84 if internal else 56, .0025, .025,
@@ -73,109 +81,147 @@ def case_config(case_id):
     if case_id in ("combined_spur", "low_load"):
         surface = SurfaceModification(lead_crown_m=8e-6, tip_relief_m=6e-6,
                                       tip_start=.72, root_relief_m=3e-6, root_end=.18)
+    misalignment = (100e-6 if case_id in ("edge_misalignment", "internal_helical_edge_misalignment")
+                    else 3e-6 if case_id == "internal_helical" else 0.)
     return {"pair": asdict(pair), "torque_n_m": .8 if case_id == "low_load" else 80.,
             "modification_pinion": asdict(surface), "elastic_mode": "coupled", "local_contact": True,
-            "misalignment_m": 3e-6 if internal else 100e-6 if case_id == "edge_misalignment" else 0.}
+            "misalignment_m": misalignment}
 
 
-def _count(value, name):
-    if isinstance(value, bool) or not isinstance(value, int) or value < 2:
-        raise ValueError(name + "须为不小于2的整数")
-    return value
+def _edge_loading_diagnostics(result):
+    """统计有效重叠齿宽左端（-z）与右端（+z）边缘承载相位数及轴向载荷质心偏移（m）。
 
-
-def _levels(values, name):
-    if not isinstance(values, (tuple, list)) or len(values) < 3:
-        raise ValueError(name + "须至少三级")
-    levels = [_count(v, name) for v in values]
-    if any(b <= a for a, b in zip(levels, levels[1:])):
-        raise ValueError(name + "须严格递增，不自动排序或去重")
-    return levels
-
-
-def _tolerances(relative, absolute):
-    if isinstance(relative, bool) or not isinstance(relative, (int, float)) or not math.isfinite(relative) or not 0 < relative < 1:
-        raise ValueError("相对门槛须为(0,1)内的有限数")
-    values = dict(DEFAULT_ABSOLUTE_TOLERANCES)
-    if absolute is not None:
-        if not isinstance(absolute, dict) or set(absolute) - set(values):
-            raise ValueError("绝对门槛须按已定义指标名提供")
-        values.update(absolute)
-    for name, value in values.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-            raise ValueError(name + "的绝对门槛须为有限正数")
-    return float(relative), values
-
-
-def metrics_from_arrays(arrays, *, require_endpoints=False):
-    """直接从无pickle原数组复算指标；缺少端点表示未知，不补为零。
-
-    active_mask沿cell_offsets切分，每相位受载长度为活跃条带宽度之和，
-    最后作相位均值；它不是三维接触面积。
+    对斜齿轮仅认定真正抵达有效重叠齿宽端面的条带，不把接触线在顶／根展长截断处误计为齿宽边缘；
+    对直齿轮该判定与各齿对两端条带等价。
     """
-    required = ("phase", "normal_approach_m", "mesh_stiffness_n_per_m", "cell_offsets",
-                "pressure_pa", "line_load_n_per_m", "widths_m", "active_mask")
-    if any(name not in arrays for name in required):
-        raise ValueError("原数组缺少指标所需字段")
-    phase = np.asarray(arrays["phase"])
-    offsets = np.asarray(arrays["cell_offsets"])
-    if (phase.ndim != 1 or not phase.size or offsets.dtype.kind not in "iu" or
-            offsets.shape != (len(phase) + 1,) or offsets[0] != 0 or np.any(np.diff(offsets) <= 0)):
-        raise ValueError("相位或cell_offsets布局无效")
-    count = int(offsets[-1])
-    for name in required:
-        value = np.asarray(arrays[name])
-        expected = len(phase) + 1 if name == "cell_offsets" else len(phase) if name in (
-            "phase", "normal_approach_m", "mesh_stiffness_n_per_m") else count
-        if value.shape != (expected,) or not np.all(np.isfinite(value)):
-            raise ValueError(name + "布局不符或含非有限值")
-    if np.asarray(arrays["active_mask"]).dtype.kind != "b":
-        raise ValueError("active_mask必须保留布尔数组")
-    for name in ("mesh_stiffness_n_per_m", "pressure_pa", "line_load_n_per_m", "widths_m"):
-        if np.any(np.asarray(arrays[name]) < 0):
-            raise ValueError(name + "不能为负")
-    active = np.asarray(arrays["active_mask"])
-    widths = np.asarray(arrays["widths_m"])
-    lengths = [float(np.sum(widths[a:b][active[a:b]])) for a, b in zip(offsets, offsets[1:])]
-    endpoint = None
-    if "endpoint_pressure_pa" in arrays:
-        pressure = np.asarray(arrays["endpoint_pressure_pa"])
-        ends = np.asarray(arrays.get("rotation_endpoint_offsets", []))
-        if (pressure.ndim != 1 or not pressure.size or not np.all(np.isfinite(pressure)) or np.any(pressure < 0) or
-                ends.dtype.kind not in "iu" or ends.shape != offsets.shape or ends[0] != 0 or
-                ends[-1] != len(pressure) or np.any(np.diff(ends) <= 0)):
-            raise ValueError("端点压力或逐相位端点布局无效")
-        endpoint = float(np.max(pressure))
-    elif require_endpoints or "rotation_endpoint_offsets" in arrays:
-        raise ValueError("该工况必须保留完整端点压力，缺失值不能补零")
-    return {"te_peak_to_peak_m": float(np.ptp(arrays["normal_approach_m"])),
-            "mean_mesh_stiffness_n_per_m": float(np.mean(arrays["mesh_stiffness_n_per_m"])),
-            "max_center_pressure_pa": float(np.max(arrays["pressure_pa"])),
-            "max_endpoint_pressure_pa": endpoint,
-            "max_line_load_n_per_m": float(np.max(arrays["line_load_n_per_m"])),
-            "mean_active_contact_length_m": float(np.mean(lengths))}
+    left, right = result.pair.face_bounds_m
+    zmid = .5 * (left + right)
+    tolerance = 1e-12 * max(result.pair.face_overlap_m, 1.)
+    cosine = math.cos(result.pair.base_helix_angle_rad)
+    edge_phases = 0
+    left_phases = 0
+    right_phases = 0
+    centroids = []
+    for rotation in result.rotations:
+        forces = rotation.solution.forces_n
+        z = rotation.grid.face_coordinate_m
+        half_dz = .5 * rotation.grid.widths_m * cosine
+        loaded_left = bool(np.any(forces[z - half_dz <= left + tolerance] > 0))
+        loaded_right = bool(np.any(forces[z + half_dz >= right - tolerance] > 0))
+        left_phases += int(loaded_left)
+        right_phases += int(loaded_right)
+        edge_phases += int(loaded_left or loaded_right)
+        total_force = float(np.sum(forces))
+        centroids.append(float(np.dot(forces, z - zmid) / total_force) if total_force > 0 else 0.)
+    return {"loaded_edge_phase_count": edge_phases,
+            "left_edge_loaded_phase_count": left_phases,
+            "right_edge_loaded_phase_count": right_phases,
+            "edge_loading_observed": edge_phases > 0,
+            "mean_load_centroid_offset_m": float(np.mean(centroids))}
 
 
-def compare_metrics(coarse, fine, *, relative_tolerance=.02, absolute_tolerances=None):
-    """逐指标采用绝对加相对门槛；两级均无定义的端点量保持未评估。"""
-    relative, absolute = _tolerances(relative_tolerance, absolute_tolerances)
-    rows = {}
-    for name, atol in absolute.items():
-        a, b = coarse[name], fine[name]
-        if a is None or b is None:
-            rows[name] = {"coarse": a, "fine": b, "evaluated": False,
-                          "passed": None if a is None and b is None else False,
-                          "reason": "两级均未定义端点量" if a is None and b is None else "两级指标定义不一致"}
+def _check_shaft_bearing(result, arrays):
+    """独立复核轴系线性轴承耦合的导出数组、齿面作用反作用力及两轴静力与力矩平衡（SI 单位）。"""
+    expected_cells = int(arrays["cell_offsets"][-1])
+    if "shaft_normal_displacement_m" in arrays:
+        saved_disp = np.asarray(arrays["shaft_normal_displacement_m"], dtype=float)
+        array_shape_ok = saved_disp.shape == (expected_cells,) and bool(np.all(np.isfinite(saved_disp)))
+    else:
+        saved_disp = np.array([], dtype=float)
+        array_shape_ok = False
+    force = float(result.summary["normal_force_n"])
+    torque_pinion = float(result.inputs["torque_n_m"])
+    torque_wheel = force * result.pair.wheel.base_radius_m * math.cos(result.pair.base_helix_angle_rad)
+    expected_wheel_mz = torque_wheel if result.pair.wheel.internal else -torque_wheel
+    force_tol = max(1e-8, force * 1e-10)
+    moment_tol = max(1e-9, max(abs(torque_pinion), abs(torque_wheel), 1.) * 1e-10)
+    shaft_inputs = result.inputs.get("shaft_system")
+    finite_diagnostics = isinstance(shaft_inputs, dict) and {"pinion", "wheel"} <= set(shaft_inputs)
+    mesh_pair_residual = 0.
+    shaft_force_residual = 0.
+    shaft_moment_residual = 0.
+    torque_sign_residual = 0.
+    max_reaction = 0.
+    max_disp = 0.
+    disp_chunks = []
+    for rotation in result.rotations:
+        sb = rotation.elastic_diagnostics.get("shaft_bearing")
+        if not isinstance(sb, dict) or not all(k in sb for k in ("pinion", "wheel", "normal_displacement_m")):
+            finite_diagnostics = False
             continue
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (a, b)):
-            raise ValueError("比较指标须为有限数或明确未定义的端点量")
-        difference = abs(b-a)
-        limit = atol + relative * abs(b)
-        rows[name] = {"coarse": a, "fine": b, "evaluated": True, "absolute_difference": difference,
-                      "relative_difference": None if b == 0 else difference / abs(b),
-                      "absolute_tolerance": atol, "relative_tolerance": relative,
-                      "allowed_difference": limit, "passed": difference <= limit}
-    return {"metrics": rows, "passed": all(row["passed"] is not False for row in rows.values())}
+        disp = np.asarray(sb["normal_displacement_m"], dtype=float)
+        disp_chunks.append(disp)
+        if not disp.size or not np.all(np.isfinite(disp)):
+            finite_diagnostics = False
+        else:
+            max_disp = max(max_disp, float(np.max(np.abs(disp))))
+        pinion, wheel = sb["pinion"], sb["wheel"]
+        if not (isinstance(pinion, dict) and isinstance(wheel, dict)):
+            finite_diagnostics = False
+            continue
+        f_p = np.asarray(pinion.get("gear_force_n", ()), dtype=float)
+        f_w = np.asarray(wheel.get("gear_force_n", ()), dtype=float)
+        if f_p.shape != (3,) or f_w.shape != (3,) or not (np.all(np.isfinite(f_p)) and np.all(np.isfinite(f_w))):
+            finite_diagnostics = False
+            continue
+        mesh_pair_residual = max(mesh_pair_residual, float(np.max(np.abs(f_p + f_w))))
+        for shaft_name, shaft_diag, expected_mz in (("pinion", pinion, -torque_pinion),
+                                                    ("wheel", wheel, expected_wheel_mz)):
+            gear_f = np.asarray(shaft_diag.get("gear_force_n", ()), dtype=float)
+            gear_m = np.asarray(shaft_diag.get("gear_moment_n_m", ()), dtype=float)
+            reactions = np.asarray(shaft_diag.get("bearing_reactions_n", ()), dtype=float)
+            torque_rx = shaft_diag.get("torque_reaction_n_m")
+            f_bal = np.asarray(shaft_diag.get("force_balance_n", ()), dtype=float)
+            m_bal = np.asarray(shaft_diag.get("moment_balance_n_m", ()), dtype=float)
+            positions = np.asarray(shaft_diag.get("node_positions_m", ()), dtype=float)
+            bearing_nodes = shaft_diag.get("bearing_nodes")
+            if (not isinstance(bearing_nodes, (list, tuple)) or not bearing_nodes
+                    or not isinstance(shaft_inputs, dict) or shaft_name not in shaft_inputs
+                    or isinstance(torque_rx, bool) or not isinstance(torque_rx, (int, float, np.floating))
+                    or not math.isfinite(float(torque_rx))
+                    or gear_f.shape != (3,) or gear_m.shape != (3,) or f_bal.shape != (3,) or m_bal.shape != (3,)
+                    or reactions.shape != (len(bearing_nodes), 3) or positions.ndim != 1
+                    or not (np.all(np.isfinite(gear_f)) and np.all(np.isfinite(gear_m))
+                            and np.all(np.isfinite(reactions)) and np.all(np.isfinite(f_bal))
+                            and np.all(np.isfinite(m_bal)) and np.all(np.isfinite(positions)))):
+                finite_diagnostics = False
+                continue
+            torque_rx = float(torque_rx)
+            max_reaction = max(max_reaction, float(np.max(np.abs(reactions))))
+            recomputed_f_bal = gear_f + reactions.sum(axis=0)
+            gear_node = shaft_inputs[shaft_name]["gear_node"]
+            lever = np.zeros_like(reactions)
+            lever[:, 2] = positions[list(bearing_nodes)] - positions[gear_node]
+            recomputed_m_bal = gear_m + np.cross(lever, reactions).sum(axis=0) + np.array([0., 0., torque_rx])
+            shaft_force_residual = max(shaft_force_residual, float(np.max(np.abs(f_bal))),
+                                       float(np.max(np.abs(recomputed_f_bal))))
+            shaft_moment_residual = max(shaft_moment_residual, float(np.max(np.abs(m_bal))),
+                                        float(np.max(np.abs(recomputed_m_bal))))
+            torque_sign_residual = max(torque_sign_residual, abs(float(gear_m[2]) - expected_mz),
+                                       abs(torque_rx + expected_mz))
+    array_alignment_error = None
+    if array_shape_ok and finite_diagnostics and disp_chunks:
+        actual_disp = np.concatenate(disp_chunks)
+        if actual_disp.shape == saved_disp.shape:
+            array_alignment_error = float(np.max(np.abs(saved_disp - actual_disp)))
+    checks = {
+        "finite_diagnostics": bool(finite_diagnostics),
+        "array_present_and_aligned": array_alignment_error is not None and array_alignment_error <= 1e-15,
+        "mesh_force_action_reaction": bool(finite_diagnostics and mesh_pair_residual <= force_tol),
+        "shaft_force_balance": bool(finite_diagnostics and shaft_force_residual <= force_tol),
+        "shaft_moment_balance": bool(finite_diagnostics and shaft_moment_residual <= moment_tol),
+        "shaft_torque_consistency": bool(finite_diagnostics and torque_sign_residual <= moment_tol),
+        "active_shaft_response": True if force == 0. else bool(max_reaction > 0. and max_disp > 0.),
+    }
+    return {"passed": all(checks.values()), "checks": checks,
+            "max_mesh_force_pair_residual_n": mesh_pair_residual,
+            "max_shaft_force_balance_residual_n": shaft_force_residual,
+            "max_shaft_moment_balance_residual_n_m": shaft_moment_residual,
+            "max_shaft_torque_residual_n_m": torque_sign_residual,
+            "max_abs_bearing_reaction_n": max_reaction,
+            "max_abs_shaft_normal_displacement_m": max_disp,
+            "array_alignment_error_m": array_alignment_error,
+            "force_tolerance_n": force_tol, "moment_tolerance_n_m": moment_tol}
 
 
 def run(output, *, cases=None, space_levels=(11, 21, 41), phase_levels=(16, 32, 64),
@@ -192,7 +238,7 @@ def run(output, *, cases=None, space_levels=(11, 21, 41), phase_levels=(16, 32, 
     relative_tolerance, absolute_tolerances = _tolerances(relative_tolerance, absolute_tolerances)
     if not isinstance(quick, bool):
         raise ValueError("quick必须为布尔值")
-    selected = list(CASE_LABELS) if cases is None else list(cases)
+    selected = list(DEFAULT_CASES) if cases is None else list(cases)
     if not selected or len(set(selected)) != len(selected) or any(c not in CASE_LABELS for c in selected):
         raise ValueError("案例选择须为非空、不重复的已定义案例列表")
     requested = {"space_levels": space_levels, "phase_levels": phase_levels,
@@ -250,23 +296,22 @@ def run(output, *, cases=None, space_levels=(11, 21, 41), phase_levels=(16, 32, 
                         write_json(folder / "validation.json", validation)
                         with np.load(folder / "arrays.npz", allow_pickle=False) as arrays:
                             metrics = metrics_from_arrays(arrays, require_endpoints=case["endpoint_pressure_required"])
+                            shaft_check = _check_shaft_bearing(result, arrays) if "shaft_system" in config else None
                         row.update(metrics=metrics, validation=validation,
                                    numerical_checks_passed=bool(validation["passed"]),
                                    status="已求解并通过原数组校核" if validation["passed"] else "原数组校核失败")
-                        if case_id == "edge_misalignment":
-                            edge_phases = 0
-                            for rotation in result.rotations:
-                                loaded_edge = False
-                                for tooth in np.unique(rotation.grid.tooth_pair_index):
-                                    ids = np.flatnonzero(rotation.grid.tooth_pair_index == tooth)
-                                    z = rotation.grid.face_coordinate_m[ids]
-                                    ends = ids[[int(np.argmin(z)), int(np.argmax(z))]]
-                                    loaded_edge |= bool(np.any(rotation.solution.forces_n[ends] > 0))
-                                edge_phases += int(loaded_edge)
-                            row["loaded_edge_phase_count"] = edge_phases
-                            row["edge_loading_observed"] = edge_phases > 0
+                        if case_id in ("edge_misalignment", "internal_helical_edge_misalignment"):
+                            row.update(_edge_loading_diagnostics(result))
                             if not row["edge_loading_observed"]:
-                                row.update(numerical_checks_passed=False, status="未观察到该案例要求的边缘承载")
+                                row["numerical_checks_passed"] = False
+                                if validation["passed"]:
+                                    row["status"] = "未观察到该案例要求的边缘承载"
+                        if shaft_check is not None:
+                            row["shaft_bearing_check"] = shaft_check
+                            if not shaft_check["passed"]:
+                                row["numerical_checks_passed"] = False
+                                if validation["passed"]:
+                                    row["status"] = "轴系耦合反力或力矩平衡校核失败"
                     except Exception as error:
                         row.update(status="求解或原数组归档校核失败",
                                    failure={"exception_type": type(error).__name__, "message": str(error),
@@ -314,7 +359,8 @@ def exit_code(report, *, require_convergence=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="新的空输出目录，保存逐级输入、数组与总报告")
-    parser.add_argument("--cases", nargs="+", choices=list(CASE_LABELS), help="选择工况；默认全部五案")
+    parser.add_argument("--cases", nargs="+", choices=list(CASE_LABELS),
+                        help="选择工况；默认原有五案，亦可选内斜齿强偏载或阶梯轴线性轴承耦合")
     parser.add_argument("--space-levels", type=int, nargs="+", default=[11, 21, 41], help="至少三级递增条带数")
     parser.add_argument("--phase-levels", type=int, nargs="+", default=[16, 32, 64], help="至少三级递增相位数")
     parser.add_argument("--fixed-phases", type=int, default=32, help="空间细化时固定的相位数")

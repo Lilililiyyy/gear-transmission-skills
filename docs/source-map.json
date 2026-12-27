@@ -12,7 +12,7 @@
         22,
         39
       ],
-      "sha256": "094da0477324e92de6af08a56146fd3c988d3175340870f680985ec04b04cf8b",
+      "sha256": "08850a399e58d841fbe34ff03b98fa14966c3bf346a693b216e53c12dc230f08",
       "implementation": "原字节保留的现有新写重建计算内核"
     },
     {
@@ -21,10 +21,10 @@
       "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/config.py",
       "symbol": "analyze_config",
       "lines": [
-        57,
-        89
+        92,
+        95
       ],
-      "sha256": "094da0477324e92de6af08a56146fd3c988d3175340870f680985ec04b04cf8b",
+      "sha256": "08850a399e58d841fbe34ff03b98fa14966c3bf346a693b216e53c12dc230f08",
       "implementation": "原字节保留的现有新写重建计算内核"
     },
     {
@@ -36,7 +36,7 @@
         33,
         170
       ],
-      "sha256": "c2a543660a675c0fd56137fcd77e3f9b2944ededcbc787fe8319f11927251e76",
+      "sha256": "77e475a079aae5308c18759fa0ad6273e744223d5bbe97cc4b1df68149829c7f",
       "implementation": "原字节保留的现有新写重建计算内核"
     },
     {
@@ -48,7 +48,7 @@
         174,
         278
       ],
-      "sha256": "c2a543660a675c0fd56137fcd77e3f9b2944ededcbc787fe8319f11927251e76",
+      "sha256": "77e475a079aae5308c18759fa0ad6273e744223d5bbe97cc4b1df68149829c7f",
       "implementation": "原字节保留的现有新写重建计算内核"
     },
     {
@@ -58,9 +58,9 @@
       "symbol": "contact_grid",
       "lines": [
         306,
-        371
+        390
       ],
-      "sha256": "c2a543660a675c0fd56137fcd77e3f9b2944ededcbc787fe8319f11927251e76",
+      "sha256": "77e475a079aae5308c18759fa0ad6273e744223d5bbe97cc4b1df68149829c7f",
       "implementation": "原字节保留的现有新写重建计算内核"
     },
     {
@@ -69,10 +69,10 @@
       "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/analysis.py",
       "symbol": "analyze_pair",
       "lines": [
-        91,
-        271
+        108,
+        313
       ],
-      "sha256": "ca1266d9e6245c33df8119219c47cd395a9c5a0bd0178811be9291d80e43a731",
+      "sha256": "271531ce8454247c61f9a4f9f0444ee27828c40ba5c800198065f9a28e3bd311",
       "implementation": "原字节保留的现有新写重建计算内核"
     },
     {
@@ -106,9 +106,9 @@
       "symbol": "solve_contact",
       "lines": [
         63,
-        232
+        235
       ],
-      "sha256": "98437bd348e0f37e20072f5c391654d8a337af69c1dc12be19071501db54399c",
+      "sha256": "0d0cbad86a2d01a913f527195b26093cb5380c2763c92d8b2f404d2f5125c4ce",
       "implementation": "原字节保留的现有新写重建计算内核"
     },
     {
@@ -129,10 +129,10 @@
       "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/io.py",
       "symbol": "export_result",
       "lines": [
-        41,
-        130
+        83,
+        138
       ],
-      "sha256": "302267f8ce3a9483e96e036d52183c9582eada264663ff27430c0e26d5e6dc6a",
+      "sha256": "4243bc4a81c9f9285043f35eb31d356f9b2229f670a47886b5b42ff60ab3439c",
       "implementation": "原字节保留的现有新写重建计算内核"
     },
     {
@@ -406,34 +406,10 @@
       "symbol": "case_config",
       "implementation": "原字节保留的公开内核／验证／后处理实现",
       "lines": [
-        56,
-        78
+        58,
+        88
       ],
-      "sha256": "8df3d5d0a36188147eb30299b18856df536748022d5f4ab7ebd9d955577d88a5"
-    },
-    {
-      "source_project": "cylindrical-gear-ltca",
-      "source_file": "examples/check_convergence_matrix.py",
-      "integrated_file": "packages/cylindrical-gear-ltca/examples/check_convergence_matrix.py",
-      "symbol": "metrics_from_arrays",
-      "implementation": "原字节保留的公开内核／验证／后处理实现",
-      "lines": [
-        110,
-        156
-      ],
-      "sha256": "8df3d5d0a36188147eb30299b18856df536748022d5f4ab7ebd9d955577d88a5"
-    },
-    {
-      "source_project": "cylindrical-gear-ltca",
-      "source_file": "examples/check_convergence_matrix.py",
-      "integrated_file": "packages/cylindrical-gear-ltca/examples/check_convergence_matrix.py",
-      "symbol": "compare_metrics",
-      "implementation": "原字节保留的公开内核／验证／后处理实现",
-      "lines": [
-        159,
-        178
-      ],
-      "sha256": "8df3d5d0a36188147eb30299b18856df536748022d5f4ab7ebd9d955577d88a5"
+      "sha256": "9f9509b348e53ca685f2e4dc5807bf507a98f48d994916cb76bb048ee21802ff"
     },
     {
       "source_project": "cylindrical-gear-ltca",
@@ -442,10 +418,10 @@
       "symbol": "run",
       "implementation": "原字节保留的公开内核／验证／后处理实现",
       "lines": [
-        181,
-        302
+        227,
+        347
       ],
-      "sha256": "8df3d5d0a36188147eb30299b18856df536748022d5f4ab7ebd9d955577d88a5"
+      "sha256": "9f9509b348e53ca685f2e4dc5807bf507a98f48d994916cb76bb048ee21802ff"
     },
     {
       "source_project": "cylindrical-gear-ltca",
@@ -454,10 +430,10 @@
       "symbol": "exit_code",
       "implementation": "原字节保留的公开内核／验证／后处理实现",
       "lines": [
-        305,
-        311
+        350,
+        356
       ],
-      "sha256": "8df3d5d0a36188147eb30299b18856df536748022d5f4ab7ebd9d955577d88a5"
+      "sha256": "9f9509b348e53ca685f2e4dc5807bf507a98f48d994916cb76bb048ee21802ff"
     },
     {
       "source_project": "cylindrical-gear-ltca",
@@ -469,7 +445,7 @@
         42,
         54
       ],
-      "sha256": "094da0477324e92de6af08a56146fd3c988d3175340870f680985ec04b04cf8b"
+      "sha256": "08850a399e58d841fbe34ff03b98fa14966c3bf346a693b216e53c12dc230f08"
     },
     {
       "source_project": "cylindrical-gear-ltca",
@@ -554,9 +530,117 @@
         207
       ],
       "sha256": "34f6184784d7c098ac8d3a3bf734c15f8332850529a6c2eb90b3a50ab80dfbec"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/adaptive.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/adaptive.py",
+      "symbol": "validate_adaptive_settings",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        20,
+        38
+      ],
+      "sha256": "fece008762cb24abd9f163fb5ba3423e0ba82830c5151a8c30a529963c9feedd"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/adaptive.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/adaptive.py",
+      "symbol": "AdaptiveResult",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        42,
+        49
+      ],
+      "sha256": "fece008762cb24abd9f163fb5ba3423e0ba82830c5151a8c30a529963c9feedd"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/adaptive.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/adaptive.py",
+      "symbol": "analyze_adaptive",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        61,
+        123
+      ],
+      "sha256": "fece008762cb24abd9f163fb5ba3423e0ba82830c5151a8c30a529963c9feedd"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/adaptive.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/adaptive.py",
+      "symbol": "analyze_adaptive_config",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        126,
+        133
+      ],
+      "sha256": "fece008762cb24abd9f163fb5ba3423e0ba82830c5151a8c30a529963c9feedd"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/convergence.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/convergence.py",
+      "symbol": "metrics_from_arrays",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        47,
+        93
+      ],
+      "sha256": "17b853abaef431e691ceb75cf26b9bdc5bc2dd2c1833e7f5dad2d5871d50e3d0"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/convergence.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/convergence.py",
+      "symbol": "compare_metrics",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        96,
+        115
+      ],
+      "sha256": "17b853abaef431e691ceb75cf26b9bdc5bc2dd2c1833e7f5dad2d5871d50e3d0"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/convergence.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/convergence.py",
+      "symbol": "check_result",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        118,
+        157
+      ],
+      "sha256": "17b853abaef431e691ceb75cf26b9bdc5bc2dd2c1833e7f5dad2d5871d50e3d0"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/convergence.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/convergence.py",
+      "symbol": "resolution_sample",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        160,
+        184
+      ],
+      "sha256": "17b853abaef431e691ceb75cf26b9bdc5bc2dd2c1833e7f5dad2d5871d50e3d0"
+    },
+    {
+      "source_project": "cylindrical-gear-ltca",
+      "source_file": "gear_contact/io.py",
+      "integrated_file": "packages/cylindrical-gear-ltca/gear_contact/io.py",
+      "symbol": "export_adaptive",
+      "implementation": "原字节保留的公开内核／验证／后处理实现",
+      "lines": [
+        171,
+        192
+      ],
+      "sha256": "4243bc4a81c9f9285043f35eb31d356f9b2229f670a47886b5b42ff60ab3439c"
     }
   ],
   "source_repository": "https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA",
-  "source_base_commit": "330b2e221a6ce45f6f5976e6ef72c4ccaf0e84e8",
-  "kernel_version": "0.4.0"
+  "source_base_commit": "9f7c9d625bac88f482218f849cad36d0d4b470c0",
+  "kernel_version": "0.5.0"
 }

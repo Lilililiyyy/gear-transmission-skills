@@ -7,10 +7,12 @@ import platform
 import numpy as np
 import scipy
 import gear_contact
-from gear_contact import analyze_pair, compare_designs, export_result
+from gear_contact import analyze_adaptive, analyze_pair, compare_designs, export_adaptive, export_result
+from gear_contact.adaptive import validate_adaptive_settings
 from gear_contact.io import write_json
 
 from . import __version__
+from .plotting import validate_language
 from .protocol import prepare_request, read_json
 from .shaft_results import export_shaft_nodes
 
@@ -101,12 +103,118 @@ def _report(directory, manifest, request, study):
     (directory / 'report.md').write_text('\n'.join(rows), encoding='utf-8')
 
 
-def run_request(request, output, *, plots=False):
+def _strip_timing(value):
+    """移除自适应研究记录中的运行耗时字段，保留可确定性复算的数值与状态。"""
+    if isinstance(value, dict):
+        return {k: _strip_timing(v) for k, v in value.items() if k != 'elapsed_seconds'}
+    if isinstance(value, list):
+        return [_strip_timing(v) for v in value]
+    return value
+
+
+def _values_close(left, right, *, rtol=1e-10, atol=1e-14):
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return bool((left == right) or (np.isfinite(left) and np.isfinite(right)
+                                        and np.isclose(left, right, rtol=rtol, atol=atol)))
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_values_close(left[k], right[k], rtol=rtol, atol=atol) for k in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(_values_close(a, b, rtol=rtol, atol=atol) for a, b in zip(left, right))
+    return type(left) is type(right) and left == right
+
+
+def run_adaptive_request(request, output, *, adaptive_settings=None, plots=False, lang='zh'):
+    """执行双轴自适应离散研究，保留原内核归档并支持独立全数组复算。"""
+    validate_language(lang)
+    prepared = prepare_request(request)
+    if prepared['designs'] is not None:
+        raise ValueError('自适应离散仅支持单工况，不能与study同时执行')
+    merged_settings = prepared['adaptive']
+    if adaptive_settings is not None:
+        external = validate_adaptive_settings(adaptive_settings)
+        if merged_settings is not None and merged_settings != external:
+            raise ValueError('请求内的adaptive与--settings同时给定且内容不同，请只保留一份设置')
+        merged_settings = external
+    if merged_settings is None:
+        merged_settings = {}
+    else:
+        merged_settings = validate_adaptive_settings(merged_settings)
+    before = identity()
+    output = Path(output).resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    write_json(output / 'request.json', request)
+    write_json(output / 'normalized_request.json', prepared['normalized'])
+    write_json(output / 'adaptive_settings.json', merged_settings)
+    manifest = {'schema': 'gear_ltca_run_v1', 'workflow_kind': 'cylindrical_adaptive_v1',
+                'status': 'running', 'analysis_completed': False,
+                'created_utc': datetime.now(timezone.utc).isoformat(), 'identity': before,
+                'plots': plots, 'plot_language': lang,
+                'pressure_metric': prepared['pressure_metric'],
+                'unit_conversions': prepared['conversions'], 'defaulted_fields': prepared['defaults'],
+                'validation': {'numerical_replay': '尚未复算', 'discretization_converged': None,
+                               'vendor_comparison': '本次未执行', 'physical_validation': False}, 'cases': []}
+    write_json(output / 'run.json', manifest)
+    try:
+        options = dict(prepared['kwargs'])
+        for levels_key, count_key in (('space_levels', 'strips'), ('phase_levels', 'phases')):
+            if merged_settings.get(levels_key) is not None:
+                options.pop(count_key, None)
+        adaptive_study = analyze_adaptive(prepared['pair'], **options, **merged_settings)
+        export_adaptive(adaptive_study, output / 'adaptive')
+        final_result = adaptive_study.result
+        relative = 'adaptive/final'
+        record = {'directory': relative, 'design': '当前方案', 'operating_point': '给定工况',
+                  'summary': final_result.summary,
+                  'selected_pressure_pa': final_result.summary['max_pressure_pa']}
+        if 'shaft_system' in final_result.inputs:
+            record['shaft_extrema'] = export_shaft_nodes(final_result, output / relative / 'shaft_nodes.csv')
+        manifest['cases'].append(record)
+        manifest['adaptive_passed'] = bool(adaptive_study.passed)
+        manifest['adaptive_status'] = adaptive_study.report['status']
+        manifest['selected_discretization'] = adaptive_study.report['selected']
+        manifest['validation']['discretization_converged'] = bool(adaptive_study.passed)
+        if plots:
+            from .plotting import plot_adaptive_convergence, plot_result
+            manifest['plot_definitions'] = plot_result(final_result, output / 'plots', lang=lang)
+            manifest['adaptive_plot_files'] = plot_adaptive_convergence(adaptive_study.report, output / 'plots', lang=lang)
+        if identity() != before:
+            raise RuntimeError('运行期间源码或依赖版本发生变化，本次结果不能标记可复现完成')
+        manifest.update(status='completed', analysis_completed=True)
+        selected = adaptive_study.report['selected']
+        verdict = '末三级相邻变化通过' if adaptive_study.passed else '级数用尽，末三级未通过'
+        rows = ['# 圆柱齿轮自适应离散分析', '',
+                '本报告由新写Skill适配流程调用保留内核 `analyze_adaptive` 生成。内部采用 m、N、Pa、rad 和 N·m。', '',
+                f"离散判定：**{verdict}**（`status={adaptive_study.report['status']}`）。"
+                f"共同终点：{selected['strips']} 条带 × {selected['phases']} 相位。", '',
+                f"终点指标：TE 峰峰值 {final_result.summary['te_peak_to_peak_m']*1e6:.8g} μm，"
+                f"中心峰压 {final_result.summary['max_pressure_pa']*1e-6:.8g} MPa，"
+                f"平均法向刚度 {final_result.summary['mean_mesh_stiffness_n_per_m']*1e-6:.8g} N/μm。", '',
+                '完整逐轮加密表见 `adaptive/report.md` 与 `adaptive/study.json`，终点原数组见 `adaptive/final/arrays.npz`。', '',
+                '## 复算', '',
+                '运行 `gear-design replay 本结果目录 --output 新目录`。程序验证全部文件哈希和代码身份后，',
+                '重新执行双轴自适应求解，比较 `adaptive/study.json`（忽略运行耗时）和终点全部 NPZ 数组。', '']
+        (output / 'report.md').write_text('\n'.join(rows), encoding='utf-8')
+    except Exception as error:
+        manifest.update(status='failed', analysis_completed=False,
+                        error={'type': type(error).__name__, 'message': str(error)})
+        raise
+    finally:
+        manifest['artifacts'] = artifact_hashes(output)
+        write_json(output / 'run.json', manifest)
+    return manifest
+
+
+def run_request(request, output, *, plots=False, lang='zh'):
     """执行任意已支持参数的请求；输出目录须为新目录，异常保留失败状态。"""
+    validate_language(lang)
     if request.get('schema_version') == 1 and 'analysis' in request and 'loading' in request:
         from .case_workflow import run_case_request
-        return run_case_request(request, output, plots=plots)
+        return run_case_request(request, output, plots=plots, lang=lang)
     prepared = prepare_request(request)
+    if prepared['adaptive'] is not None:
+        return run_adaptive_request(request, output, plots=plots, lang=lang)
     before = identity()
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -114,6 +222,7 @@ def run_request(request, output, *, plots=False):
     write_json(output / 'normalized_request.json', prepared['normalized'])
     manifest = {'schema': 'gear_ltca_run_v1', 'status': 'running', 'analysis_completed': False,
                 'created_utc': datetime.now(timezone.utc).isoformat(), 'identity': before, 'plots': plots,
+                'plot_language': lang,
                 'pressure_metric': prepared['pressure_metric'],
                 'unit_conversions': prepared['conversions'], 'defaulted_fields': prepared['defaults'],
                 'validation': {'numerical_replay': '尚未复算', 'discretization_converged': None,
@@ -146,18 +255,18 @@ def run_request(request, output, *, plots=False):
             if not result.summary['all_converged']:
                 raise ArithmeticError(f'第{index}个求解含未收敛相位，结果不能标记完成')
         if plots:
-            from .plotting import plot_result, plot_cycles, plot_contact_pass_comparison
+            from .plotting import (plot_contact_pass_comparison_localized, plot_cycles,
+                                   plot_design_study_localized, plot_result)
             if study is None:
-                manifest['plot_definitions'] = plot_result(results[0][2], output / 'plots')
+                manifest['plot_definitions'] = plot_result(results[0][2], output / 'plots', lang=lang)
             else:
-                from gear_contact.plotting import plot_design_study
-                plot_design_study(study, output / 'plots/study')
+                plot_design_study_localized(study, output / 'plots/study', lang=lang)
                 for case, (_, _, result) in zip(manifest['cases'], results):
-                    case['plot_definitions'] = plot_result(result, output / case['directory'] / 'plots')
+                    case['plot_definitions'] = plot_result(result, output / case['directory'] / 'plots', lang=lang)
                 for index, point in enumerate(prepared['points'], 1):
                     candidates = {name: values[point.name] for name, values in study.results.items()}
-                    plot_cycles(candidates, output / f'plots/point_{index:03d}')
-                    plot_contact_pass_comparison(candidates, output / f'plots/point_{index:03d}')
+                    plot_cycles(candidates, output / f'plots/point_{index:03d}', lang=lang)
+                    plot_contact_pass_comparison_localized(candidates, output / f'plots/point_{index:03d}', lang=lang)
         if identity() != before:
             raise RuntimeError('运行期间源码或依赖版本发生变化，本次结果不能标记可复现完成')
         manifest.update(status='completed', analysis_completed=True)
@@ -222,22 +331,26 @@ def _compare_arrays(reference, current):
     return rows
 
 
-def replay_run(directory, output, *, plots=False):
+def replay_run(directory, output, *, plots=False, lang=None):
     """先校验已保存输入与证据，再实际重新调用内核；不读取冻结数组作为求解响应。"""
     directory, reference = _verified_run(directory)
+    plot_lang = validate_language(reference.get('plot_language', 'zh') if lang is None else lang)
     output = Path(output).resolve()
     if output.is_relative_to(directory) or directory.is_relative_to(output):
         raise ValueError('复算目录与原结果目录不能互相包含')
     # 原案例在 --plots 时同时计算三个敏感性方案；复算须保留相同求解集合。
-    native = reference.get('workflow_kind') == 'cylindrical_case_v1'
+    kind = reference.get('workflow_kind')
     request = read_json(directory / 'request.json')
-    if native:
+    if kind == 'cylindrical_case_v1':
         from .case_workflow import run_case_request
         full_plots = reference['plots'] and reference.get('plot_scope') != 'main_only'
         current = run_case_request(request, output, plots=plots or full_plots,
-                                   main_plots_only=plots and not full_plots)
+                                   main_plots_only=plots and not full_plots, lang=plot_lang)
+    elif kind == 'cylindrical_adaptive_v1':
+        settings = read_json(directory / 'adaptive_settings.json')
+        current = run_adaptive_request(request, output, adaptive_settings=settings, plots=plots, lang=plot_lang)
     else:
-        current = run_request(request, output, plots=plots)
+        current = run_request(request, output, plots=plots, lang=plot_lang)
     records = []
     if len(current['cases']) != len(reference['cases']):
         raise ValueError('复算求解数量与原记录不同')
@@ -267,15 +380,23 @@ def replay_run(directory, output, *, plots=False):
             records[-1]['shaft_diagnostics_equal'] = shaft_passed
     study_passed = (read_json(directory / 'study.json') == read_json(output / 'study.json')
                     if (directory / 'study.json').exists() else not (output / 'study.json').exists())
+    adaptive_passed = True
+    if kind == 'cylindrical_adaptive_v1':
+        adaptive_passed = _values_close(
+            _strip_timing(read_json(directory / 'adaptive/study.json')),
+            _strip_timing(read_json(output / 'adaptive/study.json')))
     strength_passed = reference.get('strength') == current.get('strength')
     pressure_selection_passed = reference.get('pressure_metric') == current.get('pressure_metric') and all(
         previous.get('selected_pressure_pa') == repeated.get('selected_pressure_pa')
         for previous, repeated in zip(reference['cases'], current['cases']))
     result = {'schema': 'gear_ltca_replay_v1', 'reference_run_sha256': sha256(directory / 'run.json'),
-              'passed': all(r['passed'] for r in records) and study_passed and strength_passed and pressure_selection_passed,
+              'passed': (all(r['passed'] for r in records) and study_passed and adaptive_passed
+                         and strength_passed and pressure_selection_passed),
               'study_equal': study_passed, 'strength_equal': strength_passed,
               'pressure_selection_equal': pressure_selection_passed,
               'cases': records, 'scope': '同源码与数值环境的独立重新求解和全数组复现，不构成工程精度验证'}
+    if kind == 'cylindrical_adaptive_v1':
+        result['adaptive_study_equal'] = adaptive_passed
     write_json(output / 'replay.json', result)
     current['validation']['numerical_replay'] = '通过' if result['passed'] else '失败'
     current['artifacts'] = artifact_hashes(output)

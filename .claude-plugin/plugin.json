@@ -1,0 +1,6 @@
+{
+  "name": "gear-transmission-skills",
+  "version": "0.9.0",
+  "description": "Verified Python solvers & Agent Skills for cylindrical gear LTCA, bevel gear design/contact, and NGW robot joint actuator sizing",
+  "skills": "./skills/"
+}

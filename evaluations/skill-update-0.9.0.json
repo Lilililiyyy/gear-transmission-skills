@@ -1,0 +1,136 @@
+{
+  "date": "2026-12-27",
+  "version": "0.9.0",
+  "environment": "Windows，Python 3.10.11，NumPy 1.26.4，SciPy 1.14.1，Matplotlib 3.7.1",
+  "tests": {
+    "command": "python -m unittest discover -s tests -v",
+    "passed": 74
+  },
+  "wheel": {
+    "command": "python scripts/check_wheel.py",
+    "passed": true,
+    "verified_packages": [
+      "gear_transmission",
+      "gear_contact",
+      "gear_ltca_project",
+      "bevel_gear",
+      "robot_joint"
+    ]
+  },
+  "cylindrical": {
+    "commit": "9f7c9d625bac88f482218f849cad36d0d4b470c0",
+    "version": "0.5.0",
+    "snapshot_files_checked": 60,
+    "crowning_study": {
+      "input": "skills/cylindrical-gear-analysis/assets/crown_study.json",
+      "cases": 9,
+      "pareto": ["0μm鼓形", "8μm鼓形"],
+      "replay_passed": true,
+      "english_plots_generated": true
+    },
+    "helical_case": {
+      "input": "skills/cylindrical-gear-analysis/assets/helical_18_77_case.json",
+      "geometry_passed": true,
+      "strength_passed": true,
+      "replay_passed": true,
+      "english_plots_generated": true,
+      "mean_normal_approach_um": 1.106704538970959,
+      "te_peak_to_peak_um": 0.034133913020668565,
+      "mean_mesh_stiffness_n_per_um": 220.93269826774472,
+      "max_endpoint_pressure_mpa": 186.67438166062358
+    },
+    "adaptive": {
+      "input": "skills/cylindrical-gear-analysis/assets/single_case.json",
+      "space_levels": [11, 21, 41, 81],
+      "phase_levels": [8, 16, 32, 64],
+      "rel_tol": 0.02,
+      "rounds": 1,
+      "sample_count": 5,
+      "selected_discretization": {
+        "strips": 41,
+        "phases": 32
+      },
+      "adaptive_passed": true,
+      "replay_passed": true,
+      "adaptive_study_equal": true,
+      "selected_metrics": {
+        "max_center_pressure_mpa": 878.4268816520796,
+        "te_peak_to_peak_um": 2.951821074700122,
+        "mean_mesh_stiffness_n_per_um": 508.9597235270061
+      },
+      "bilingual_plots_generated": true
+    }
+  },
+  "bevel": {
+    "commit": "e476547d97d4f225994a9caf2bf8e443004407c8",
+    "version": "0.10.0",
+    "snapshot_files_checked": 121,
+    "mapped_functions": 1048,
+    "strength": {
+      "input": "skills/bevel-gear-design/assets/spiral_17_47_case.json",
+      "reference": "skills/bevel-gear-design/assets/spiral_17_47_reference.json",
+      "compared_fields": 129,
+      "matched_fields": 129,
+      "replay_passed": true,
+      "english_plots_generated": true,
+      "scope": "弧齿锥齿轮同工况名义几何与标准应力，未对标承载接触场。"
+    }
+  },
+  "robot_joint": {
+    "commit": "e9960787cd9edec7793ff4a56cf28b3a78aae463",
+    "version": "0.8.2",
+    "snapshot_files_checked": 74,
+    "mapped_functions": 138,
+    "shared_contact_version": "0.5.0",
+    "dfki_pendulum": {
+      "input": "skills/robot-joint-design/assets/dfki_pendulum_case.json",
+      "mode": "analyze",
+      "ratio": 6.0,
+      "duty_segment_count": 34,
+      "configured_checks_pass": true,
+      "maximum_load_share_factor": 1.8439111493869114,
+      "maximum_contact_pressure_mpa": 827.2106437579715,
+      "minimum_output_torsional_stiffness_n_m_per_rad": 23432.160660718888,
+      "maximum_angle_budget_rad": 0.001742841948081583,
+      "maximum_motor_temperature_k": 302.0944054354601,
+      "maximum_gear_temperature_k": 300.78769106900677,
+      "contact_arrays_checked": 204,
+      "replay_passed": true,
+      "bilingual_plots_generated": true
+    },
+    "mn8014_design": {
+      "input": "skills/robot-joint-design/assets/mn8014_design_requirements.json",
+      "mode": "design",
+      "candidate_count": 288,
+      "evaluated_count": 7,
+      "selected_candidate_id": "g0146",
+      "stage": "25/65/155, 3 planets, m=0.5 mm, b=16 mm",
+      "ratio": 7.2,
+      "outer_diameter_mm": 96.75,
+      "axial_stack_mm": 63.5,
+      "gear_blank_mass_g": 79.86415472286562,
+      "maximum_contact_pressure_mpa": 57.88287858576315,
+      "minimum_output_torsional_stiffness_n_m_per_rad": 428.40059291507293,
+      "contact_arrays_checked": 24,
+      "replay_passed": true,
+      "bilingual_plots_generated": true
+    },
+    "two_stage_ngw": {
+      "input": "skills/robot-joint-design/assets/two_stage_ngw.json",
+      "mode": "two-stage",
+      "ratio": 20.0,
+      "continuous_ring_nominal_match": true,
+      "replay_passed": true
+    }
+  },
+  "bilingual_and_packaging": {
+    "english_svg_cjk_free_checked": true,
+    "installed_skills_checked": [
+      "cylindrical-gear-analysis",
+      "bevel-gear-design",
+      "robot-joint-design"
+    ],
+    "release_metadata_check_passed": true
+  },
+  "limits": "当前验收覆盖三套内核快照校验、74 项自动化测试、wheel 分发测试、自适应离散收敛检查、已配置基准对标及全数组独立复算；不包含锥齿轮全周期有限元网格收敛、未配置寿命校核及物理样机台架试验验证。"
+}

@@ -24,6 +24,7 @@ if str(PROJECT) not in sys.path:
 
 from gear_contact import Gear, GearPair, Material, SurfaceModification, analyze_pair, export_result
 from gear_contact.io import write_json
+from gear_contact.convergence import check_result
 
 
 def standard_pair(*, scale=1., beta=0., internal=False):
@@ -31,48 +32,6 @@ def standard_pair(*, scale=1., beta=0., internal=False):
     return GearPair(Gear(28, .0025 * scale, .025 * scale, helix_angle_rad=beta),
                     Gear(84 if internal else 56, .0025 * scale, .025 * scale,
                          helix_angle_rad=beta if internal else -beta, internal=internal))
-
-
-def check_result(result):
-    """直接复核原数组的平衡、互补、虚功和 Hertz 压力积分恒等式。
-
-    使用各次求解声明的间隙容差，另给出绝对残差；零载荷时切线刚度
-    不作正值要求，因为局部线接触的零载右切线可为零。
-    """
-    force = result.summary["normal_force_n"]
-    force_residual = max(abs(float(np.sum(r.solution.forces_n)) - force) for r in result.rotations)
-    penetration = max(max(0., -float(np.min(r.solution.residual_gaps_m))) for r in result.rotations)
-    active_error = max((float(np.max(np.abs(r.solution.residual_gaps_m[r.solution.active_mask])))
-                        if np.any(r.solution.active_mask) else 0.) for r in result.rotations)
-    complementarity = max(float(np.max(np.abs(r.solution.forces_n * r.solution.residual_gaps_m)))
-                          for r in result.rotations)
-    gap_tolerance = max(3e-12, *(1.1 * r.solution.diagnostics.get("gap_tolerance_m", 0.)
-                               for r in result.rotations))
-    work_a = force * result.normal_approach_m
-    work_b = result.inputs["torque_n_m"] * result.angular_te_rad
-    work_residual = float(np.max(np.abs(work_a - work_b)))
-    hertz_error = max(float(np.max(np.abs(math.pi * r.pressure_pa * r.half_width_m / 2
-                                         - r.line_load_n_per_m))) for r in result.rotations)
-    q_scale = max(1., result.summary["max_line_load_n_per_m"])
-    checks = {
-        "all_converged": all(r.solution.diagnostics["converged"] for r in result.rotations),
-        "nonnegative_forces": all(np.all(r.solution.forces_n >= 0) for r in result.rotations),
-        "finite_response": all(np.all(np.isfinite(a)) for a in (
-            result.normal_approach_m, result.angular_te_rad, result.mesh_stiffness_n_per_m))
-            and all(np.all(np.isfinite(r.pressure_pa)) for r in result.rotations),
-        "force_balance": force_residual <= max(1e-8, force * 1e-10),
-        "unilateral_gaps": penetration <= gap_tolerance,
-        "active_compatibility": active_error <= gap_tolerance,
-        "complementarity": complementarity <= max(force, 1.) * gap_tolerance,
-        "virtual_work": work_residual <= max(1e-13, float(np.max(np.abs(work_a))) * 1e-12),
-        "hertz_integral": hertz_error <= q_scale * 1e-12,
-        "nonnegative_stiffness": bool(np.all(result.mesh_stiffness_n_per_m >= 0)),
-    }
-    return {"passed": all(checks.values()), "checks": {k: bool(v) for k, v in checks.items()},
-            "force_residual_n": force_residual, "maximum_penetration_m": penetration,
-            "active_gap_error_m": active_error, "complementarity_n_m": complementarity,
-            "gap_tolerance_m": gap_tolerance, "virtual_work_residual_j": work_residual,
-            "hertz_integral_residual_n_per_m": hertz_error}
 
 
 def relative_array_error(actual, expected):

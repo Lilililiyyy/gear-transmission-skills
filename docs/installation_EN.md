@@ -2,13 +2,17 @@
 
 [简体中文](installation.md)
 
-Installation consists of a computational environment and agent-side skill registration. The instructions assume a complete local checkout, retaining the skill files, resources, and computational packages.
+Installation consists of a computational environment and agent-side skill registration. The repository installer synchronizes all three complete skills (`cylindrical-gear-analysis`, `bevel-gear-design`, and `robot-joint-design`) and verifies their bundled kernel snapshots.
+
+The default dependency set (`numpy`, `scipy`, `matplotlib`) supports cylindrical LTCA / adaptive convergence, bevel geometry and nominal strength, and single-/two-stage NGW robot joint analysis & requirements-driven sizing. Bevel CAD, TCA, and nodal FE LTCA additionally require `python -m pip install -e ".[bevel-contact,plots]"` in the same environment.
+
+Each skill's `scripts/run_*.py` launcher automatically discovers the registered interpreter from `.gear-transmission-skills-install.json` or the checkout's `.venv`, and also works directly in any environment where `gear-transmission-skills` is installed via `pip` or `uvx`.
 
 ## Requirements
 
 | Component | Requirement |
 |---|---|
-| Python | Python 3.10 / 3.11 recommended, in an isolated virtual environment |
+| Python | Python 3.10–3.12 supported in an isolated virtual environment (`constraints.txt` pins verified versions on 3.10/3.11) |
 | Agent | Access to the local project and permission to execute Python commands |
 | Node.js | Required only for the optional Skills CLI; the referenced version requires 22.20+ |
 

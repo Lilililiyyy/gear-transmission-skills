@@ -171,9 +171,11 @@ def _plot_inputs(result):
     return {**result, 'ltca': {**result['ltca'], 'results': phases}}
 
 
-def run_case(case, output, *, through='strength', plots=False, reference=None, contact_diagnostics=False):
+def run_case(case, output, *, through='strength', plots=False, reference=None, contact_diagnostics=False, lang='zh'):
     """运行所选阶段；所有结果和失败信息保留在新目录，LTCA保存原场数组。"""
     from bevel_gear.workflow import analyze_bevel_case
+    if lang not in ('zh', 'en'):
+        raise ValueError('图表语言只支持 zh 或 en：' + str(lang))
     if contact_diagnostics and through != 'ltca':
         raise ValueError('接触诊断图需要执行至 ltca 阶段')
     plots = plots or contact_diagnostics
@@ -181,7 +183,7 @@ def run_case(case, output, *, through='strength', plots=False, reference=None, c
     before = identity()
     output = _new_directory(output)
     run = dict(schema=1, workflow='bevel-gear-design', status='running', through=through,
-               include_fields=through == 'ltca', identity=before, plots=plots,
+               include_fields=through == 'ltca', identity=before, plots=plots, plot_language=lang,
                contact_diagnostics=contact_diagnostics)
     write_json(output/'inputs.json', case)
     if reference is not None:
@@ -196,12 +198,12 @@ def run_case(case, output, *, through='strength', plots=False, reference=None, c
             raise ValueError('运行期间源码或数值环境发生变化')
         if plots:
             from bevel_gear.workflow_plotting import plot_spiral_workflow
-            figures = plot_spiral_workflow(_plot_inputs(result), output/'figures', lang='zh', data_root=output/'calculation',
+            figures = plot_spiral_workflow(_plot_inputs(result), output/'figures', lang=lang, data_root=output/'calculation',
                                            include_contact_diagnostics=contact_diagnostics)
-            run['figure_manifest'] = 'figures/zh/manifest.json'
+            run['figure_manifest'] = f'figures/{lang}/manifest.json'
             run['omitted_figures'] = figures['omitted']
             if not figures['complete']:
-                raise ArithmeticError('部分图表未完成，详见figures/zh/manifest.json')
+                raise ArithmeticError(f'部分图表未完成，详见figures/{lang}/manifest.json')
         (output/'report.md').write_text(_report(result, through), encoding='utf-8')
         run.update(status='completed', analysis_completed=True,
                    completed_stages=result['completed_stages'],
@@ -243,7 +245,7 @@ def compare_values(old, new, *, rtol=1e-8, atol=1e-12, path='', differences=None
     return differences
 
 
-def replay_run(original, output, *, plots=False, contact_diagnostics=False):
+def replay_run(original, output, *, plots=False, contact_diagnostics=False, lang=None):
     """先验原文件、源码和环境，再独立求解并比较数学结果；不重放冻结数组。"""
     original = Path(original).resolve()
     output = Path(output).resolve()
@@ -252,6 +254,7 @@ def replay_run(original, output, *, plots=False, contact_diagnostics=False):
     saved = read_json(original/'run.json')
     if saved.get('workflow') != 'bevel-gear-design' or saved.get('status') != 'completed':
         raise ValueError('仅可复算已完成的锥齿轮Skill结果')
+    plot_lang = saved.get('plot_language', 'zh') if lang is None else lang
     files = _files(original)
     if not {'inputs.json', 'calculation/workflow.json'} <= files.keys() or files != saved.get('files'):
         raise ValueError('原结果文件缺失、含未登记文件或SHA256不符')
@@ -259,7 +262,7 @@ def replay_run(original, output, *, plots=False, contact_diagnostics=False):
         raise ValueError('当前源码或数值环境与原结果不同，不能登记为同环境复算')
     reference = read_json(original/'reference.json') if 'reference.json' in files else None
     run_case(read_json(original/'inputs.json'), output, through=saved['through'], plots=plots,
-             reference=reference, contact_diagnostics=contact_diagnostics)
+             reference=reference, contact_diagnostics=contact_diagnostics, lang=plot_lang)
     old = read_json(original/'calculation/workflow.json')
     new = read_json(Path(output)/'calculation/workflow.json')
     keys = ('case', 'case_fingerprint', 'kind', 'completed_stages', 'analysis_completed', 'geometry',

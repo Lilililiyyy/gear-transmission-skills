@@ -1,4 +1,4 @@
-include README_EN.md gear-skills.project.json constraints.txt LICENSE
+include README_EN.md CITATION.cff COMMERCIAL.md CONTRIBUTING.md gear-skills.project.json constraints.txt LICENSE
 recursive-include skills *.md *.py *.json *.yaml LICENSE
 recursive-include packages *.py *.md *.toml *.txt *.html LICENSE
 recursive-include packages/cylindrical-gear-ltca/examples *.json *.npz *.png
@@ -7,3 +7,4 @@ recursive-include docs/readme *.png
 recursive-include evaluations *.json
 recursive-include scripts *.py *.sh *.ps1
 recursive-include .codex-plugin *.json
+recursive-include .claude-plugin *.json

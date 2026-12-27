@@ -303,11 +303,13 @@ class ContactGrid:
         return bool(np.any(~np.isfinite(self.curvature_per_m)))
 
 
-def contact_grid(pair: GearPair, phase: float, strips: int = 21) -> ContactGrid:
+def contact_grid(pair: GearPair, phase: float, strips: int = 21, *, split_cells=None) -> ContactGrid:
     """构造一基节周期内的接触线，phase按周期取模。
 
     每条线先与有效齿宽和两轮实际渐开线范围精确相交，再均匀划分
     strips 个中点单元。半基节相位偏置仅选取相位原点，不改变周期。
+    split_cells 可按齿对索引提供长度为 strips 的布尔掩码，为真的父条带
+    二等分后重新计算中点展长和曲率。掩码沿轴向坐标递增，从零开始。
     相位沿小轮正展长前进；螺旋角的符号决定接触线轴向斜率。
     在基圆尖点保留0曲率半径和无穷组合曲率，高层局部接触模型必须
     拒绝该域；本函数不以任意微小半径替换真实几何端点。
@@ -326,6 +328,9 @@ def contact_grid(pair: GearPair, phase: float, strips: int = 21) -> ContactGrid:
     offset_low, offset_high = sorted((left * slope, right * slope))
     first = math.ceil((low - offset_high - origin) / pitch)
     last = math.floor((high - offset_low - origin) / pitch)
+    if split_cells is not None and not isinstance(split_cells, dict):
+        raise ValueError("细分掩码须按齿对索引提供")
+    pending = dict(split_cells or {})
     face_coordinates, rolls, lengths, indices = [], [], [], []
     for index in range(first, last + 1):
         intercept = origin + index * pitch
@@ -339,10 +344,24 @@ def contact_grid(pair: GearPair, phase: float, strips: int = 21) -> ContactGrid:
             continue
         dx = (line_right - line_left) / strips
         coordinates = line_left + (np.arange(strips) + 0.5) * dx
+        widths = np.full(strips, dx / cosine)
+        if index in pending:
+            mask = np.asarray(pending.pop(index))
+            if mask.dtype.kind != "b" or mask.shape != (strips,):
+                raise ValueError("每个齿对须提供与父条带等长的布尔掩码")
+            # 子条带各占原线长一半，中心分居原中点两侧四分之一轴向宽度。
+            counts = 1 + mask.astype(int)
+            coordinates = np.repeat(coordinates, counts)
+            first_half = np.cumsum(counts)[mask] - 2
+            coordinates[first_half] -= dx / 4
+            coordinates[first_half + 1] += dx / 4
+            widths = np.repeat(widths / counts, counts)
         face_coordinates.append(coordinates)
         rolls.append(intercept + coordinates * slope)
-        lengths.append(np.full(strips, dx / cosine))
-        indices.append(np.full(strips, index, dtype=int))
+        lengths.append(widths)
+        indices.append(np.full(len(widths), index, dtype=int))
+    if pending:
+        raise ValueError("细分掩码含当前相位不存在的齿对")
     if not rolls:
         raise ValueError("当前相位没有理论接触线；该几何存在啮合中断")
     x = np.concatenate(face_coordinates)

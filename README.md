@@ -4,7 +4,9 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/) [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE) [![GitHub Release](https://img.shields.io/github/v/release/Lilililiyyy/gear-transmission-skills)](https://github.com/Lilililiyyy/gear-transmission-skills/releases)
 
-用自然语言调用本地 Python 求解器，分析**圆柱齿轮的承载接触与轴系变形**，或校核**直齿、弧齿锥齿轮的几何、强度与接触**。每个案例都能保存输入、报告和原始数据，再从输入独立复算。
+用自然语言或命令行调用本地 Python 求解器，分析**圆柱齿轮的承载接触、自适应收敛与轴系变形**，校核**直齿、弧齿锥齿轮的几何、强度与接触**，以及完成**机器人关节单/双级 NGW 行星传动的需求选型与多工况校核**。每个案例都能保存输入、中英文图表、报告和原始数据，再从输入独立复算。
+
+> **开源齿轮与机器人关节计算矩阵**：[Gear Transmission Skills（统一技能与复算入口）](https://github.com/Lilililiyyy/gear-transmission-skills) · [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) · [Bevel Gear Design](https://github.com/Lilililiyyy/Bevel-Gear-Design) · [Robot Joint Design](https://github.com/Lilililiyyy/robot-joint-design)
 
 [功能模块](#功能模块) · [可用技能](#可用技能) · [安装](#安装) · [工程案例](#使用) · [输出与验证](#输出与验证) · [文档与开发](#文档与开发) · [更新记录](#更新记录)
 
@@ -17,12 +19,14 @@
 | 设计任务 | 可获得的结果 | 运行示例 |
 | --- | --- | --- |
 | 圆柱齿轮承载接触分析（LTCA） | 齿面载荷分布、瞬时压力带、整齿压力包络、法向 TE 和啮合刚度 | [单工况](#单工况) · [18/77 斜齿](#c03) |
+| 双轴自适应离散收敛与局部二分 | 自动推进条带数与相位数至末三级容差通过，输出收敛判定表与曲线 | [C06 自适应收敛](#c06) |
 | 比较修形与失准 | 同一色标下的接触图、各载荷的峰压与 TE、给定候选中的非支配方案 | [C01 齿向鼓形](#c01) |
 | 耦合阶梯轴与线性轴承 | 计入轴系柔度后的齿面载荷，以及逐相位节点位移、转角和轴承反力 | [C02 轴系响应](#c02) |
 | 复算圆柱齿轮强度 | 用给定评级因子和材料限值复算 ISO 6336:2006 应力，与同工况参照值逐项比较 | [C03 完整案例](#c03) |
 | 校核锥齿轮几何与强度 | 节锥与齿部尺寸、三向啮合力、接触及两轮齿根应力、安全系数 | [C04 弧齿强度](#c04) |
 | 生成锥齿轮实体并检查无载接触（TCA） | 单轮与装配 STEP、单轮 BREP、首触位置和无载 TE | [C05 直齿装配](#c05) |
 | 锥齿轮承载接触分析 | 节点有限元求解的齿对分载、受载 TE、从动轴切线扭转刚度及接触面片 | [C05 承载接触](#c05) |
+| 机器人关节 NGW 需求选型与校核 | 从速比/包络/载荷自动筛出齿组，校核行星分载、内外啮合 LTCA、刚度、机电热与双级串联 | [C07 机器人关节](#c07) |
 
 ## 可用技能
 
@@ -30,20 +34,21 @@
 
 | Skill | 适用齿轮 | 内核版本 | 独立计算项目 |
 | --- | --- | --- | --- |
-| [cylindrical-gear-analysis](skills/cylindrical-gear-analysis/SKILL.md) | 直齿、斜齿圆柱齿轮，内啮合或外啮合 | 0.4.0 | [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) |
+| [cylindrical-gear-analysis](skills/cylindrical-gear-analysis/SKILL.md) | 直齿、斜齿圆柱齿轮，内啮合或外啮合 | 0.5.0 | [Cylindrical Gear LTCA](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) |
 | [bevel-gear-design](skills/bevel-gear-design/SKILL.md) | 零偏置相交轴直齿、弧齿锥齿轮 | 0.10.0 | [Bevel Gear Design](https://github.com/Lilililiyyy/Bevel-Gear-Design) |
+| [robot-joint-design](skills/robot-joint-design/SKILL.md) | 机器人关节单/双级 NGW 直齿行星传动 | 0.8.2 | [Robot Joint Design](https://github.com/Lilililiyyy/robot-joint-design) |
 <!-- skills:end -->
 
-两套计算内核均随库提供，无需重复安装独立项目。默认安装支持 C01–C04 的计算与绘图。C05 的 CAD、TCA 和有限元计算需要[额外依赖](#c05)。当前锥齿轮入口不覆盖准双曲面齿轮。
+三套计算内核均随库提供，无需重复安装独立项目。默认安装支持 C01–C04、C06 及 C07 的计算与中英文绘图（`--lang zh|en`）。C05 的 CAD、TCA 和有限元计算需要[额外依赖](#c05)。当前锥齿轮入口不覆盖准双曲面齿轮；机器人关节入口面向零变位直齿 NGW 行星传动。
 
 ## 安装
 
 ### 通过智能体安装
 
-在装有 Git 和 Python 3.10 或 3.11 的电脑上，把下面的请求发给可以执行本地命令的 Codex。
+在装有 Git 和 Python 3.10–3.12 的电脑上，把下面的请求发给可以执行本地命令的 Codex 或 Claude Code。
 
 ```text
-请从 https://github.com/Lilililiyyy/gear-transmission-skills.git 安装两个 Codex Skills。
+请从 https://github.com/Lilililiyyy/gear-transmission-skills.git 安装全部三个 Skills。
 将仓库克隆到固定目录，已有检出则复用。进入仓库后运行
 bash scripts/update-codex-skills.sh --pull
 Windows PowerShell 改用 .\scripts\update-codex-skills.ps1 --pull
@@ -226,6 +231,60 @@ python -m gear_transmission.bevel_cli replay output/straight --output output/str
 > [!IMPORTANT]
 > v0.8.0 在此 9 相位案例上启用 `--through ltca --plots` 或 `--contact-diagnostics` 时，可能因总 TE 与分量之和的校验失败而中止绘图。上例将无载绘图与承载求解分开。图中显示的是无载相切位置，承载结果请读数值文件。
 
+<a name="c06"></a>
+
+### C06 · 圆柱齿轮双轴自适应离散收敛检查
+
+接入 [Cylindrical Gear LTCA 0.5.0](https://github.com/Lilililiyyy/Cylindrical-Gear-LTCA) 后，可直接对单工况同时扫描接触线条带数与每周期相位数，并按相对容差加绝对容差判定末三级相邻变化。对[单工况示例](skills/cylindrical-gear-analysis/assets/single_case.json)采用 `space_levels=[11, 21, 41, 81]`、`phase_levels=[8, 16, 32, 64]` 与 `2%` 相对容差，求解器在第一轮（共 5 组唯一配置）即在 **41 条带 × 32 相位**通过检查（条带方向最大比值 `0.3279`，相位方向 `0.7008`）：中心峰压 **878.43 MPa**，法向 TE 峰峰值 **2.952 μm**，平均法向刚度 **508.96 N/μm**，且 `replay` 复算通过。
+
+![28/56 直齿轮双轴自适应条带与相位收敛曲线](docs/readme/adaptive-convergence.png)
+
+<details>
+<summary>运行自适应收敛检查并复算（支持 --lang en 输出英文图）</summary>
+
+```bash
+python -m gear_transmission adaptive skills/cylindrical-gear-analysis/assets/single_case.json --output output/adaptive --plots
+python -m gear_transmission replay output/adaptive --output output/adaptive-replay
+```
+
+查看 `adaptive/report.md`、`adaptive/study.json` 和 `plots/08_adaptive_convergence.png`。如需英文图，在命令末尾加 `--lang en`。
+
+</details>
+
+<a name="c07"></a>
+
+### C07 · 机器人关节 NGW 需求选型与多工况校核
+
+新增 `robot-joint-design` 技能，集成 [Robot Joint Design 0.8.2](https://github.com/Lilililiyyy/robot-joint-design)（共用本库已登记的 `gear_contact 0.5.0` 内核），支持单级 NGW 校核、从需求自动选型及双级串联初算，默认依赖即可运行。
+
+- **需求自动选型（MN8014 7.2:1、峰值 18 N·m、φ112×73 mm 包络）**：在 [mn8014_design_requirements.json](skills/robot-joint-design/assets/mn8014_design_requirements.json) 中枚举 **288** 个候选，按排序完整校核 **7** 个（前 6 个均超出 60 MPa 峰压上限），入选 **`g0146`（25/65/155 齿、3 行星、模数 0.5 mm、齿宽 16 mm）**：外径 **96.75 mm**、轴向 **63.5 mm**、毛坯质量 **79.86 g**、峰压 **57.88 MPa**、最小输出扭转刚度 **428.40 N·m/rad**。独立复算检查全部 24 组接触数组并全部通过。
+- **34 工况全校核（DFKI 6:1 摆台）**：[dfki_pendulum_case.json](skills/robot-joint-design/assets/dfki_pendulum_case.json)（20/40/100 齿、3 行星、模数 0.5 mm、齿宽 5 mm）全部 34 个工况收敛且 14 项已配置判据通过：最大行星均载系数 **1.844**、最大接触峰压 **827.2 MPa**（太阳轮–行星轮）/ **334.5 MPa**（行星轮–内齿圈）、最小输出刚度 **23,432 N·m/rad**、确定性角度预算 **5.99 arcmin**、电机/减速器最高周期稳态温度 **28.94 / 27.64 °C**。独立复算核对全部 **204** 组接触数组通过。
+
+| MN8014 288 候选筛选与权衡 | DFKI 6:1 关节峰值工况四齿面接触压力 |
+| :---: | :---: |
+| ![MN8014 需求选型候选峰压、质量与输出刚度权衡](docs/readme/robot-joint-design.png) | ![DFKI 6:1 关节峰值工况太阳轮、行星轮与内齿圈通过程压力图](docs/readme/robot-joint-contact.png) |
+
+<details>
+<summary>运行需求选型、DFKI 全校核、双级串联及独立复算</summary>
+
+```bash
+# 1) 需求选型（288 候选枚举 + 完整校核 + 独立复算）
+gear-robot-joint run skills/robot-joint-design/assets/mn8014_design_requirements.json --output output/mn8014 --plots
+gear-robot-joint replay output/mn8014 --output output/mn8014-replay
+
+# 2) DFKI 6:1 摆台 34 工况全校核 + 204 组接触数组复算（完整求解耗时约数分钟）
+gear-robot-joint run skills/robot-joint-design/assets/dfki_pendulum_case.json --output output/dfki --plots
+gear-robot-joint replay output/dfki --output output/dfki-replay
+
+# 3) 双级 NGW 串联初算（20:1 总速比）+ 复算
+gear-robot-joint run skills/robot-joint-design/assets/two_stage_ngw.json --output output/two-stage
+gear-robot-joint replay output/two-stage --output output/two-stage-replay
+```
+
+加 `--lang en` 可直接输出英文论文风格图表（`PNG/SVG/PDF`）。
+
+</details>
+
 ## 输出与验证
 
 | 要确认的内容 | 查看位置 |
@@ -242,15 +301,21 @@ python -m gear_transmission.bevel_cli replay output/straight --output output/str
 
 | 用途 | 文档 |
 | --- | --- |
-| 安装与维护 | [安装指南](docs/installation.md) · [开发说明](docs/development.md) · [v0.8.0 验收记录](evaluations/skill-update-0.8.0.json) |
+| 安装与维护 | [安装指南](docs/installation.md) · [开发说明](docs/development.md) · [参与贡献](CONTRIBUTING.md) · [引用信息](CITATION.cff) · [v0.9.0 验收记录](evaluations/skill-update-0.9.0.json) |
 | 圆柱齿轮 | [输入与单位](skills/cylindrical-gear-analysis/references/input-contract.md) · [结果定义](skills/cylindrical-gear-analysis/references/results.md) · [图表与完整案例](skills/cylindrical-gear-analysis/references/new-workflow.md) |
 | 锥齿轮 | [输入与阶段](skills/bevel-gear-design/references/input-contract.md) · [运行环境](skills/bevel-gear-design/references/runtime.md) · [结果与限制](skills/bevel-gear-design/references/results.md) · [来源映射](docs/bevel-source-map.json) |
+| 机器人关节 | [输入与模式](skills/robot-joint-design/references/input-contract.md) · [运行环境](skills/robot-joint-design/references/runtime.md) · [结果与边界](skills/robot-joint-design/references/results.md) · [来源映射](docs/robot-joint-source-map.json) |
 
 ## 许可与商业授权
 
-本项目采用 [AGPL-3.0-only](LICENSE)。如需闭源集成，可[联系作者](https://github.com/Lilililiyyy)获取商业授权。
+本项目采用 [AGPL-3.0-only](LICENSE)。如需闭源集成或定制扩展，详见 [商业授权说明](COMMERCIAL.md) 或[联系作者](https://github.com/Lilililiyyy)。
 
 ## 更新记录
+
+- **2026-12-27 · v0.9.0**
+  - 新增第三个核心技能 `robot-joint-design`，集成 [Robot Joint Design 0.8.2](https://github.com/Lilililiyyy/robot-joint-design)（提交 `e996078`，共用本库已登记的 `gear_contact 0.5.0` 快照），提供 `gear-robot-joint` 命令及单级 NGW 校核、需求驱动选型、双级串联初算与全接触数组独立复算。
+  - 同步圆柱齿轮内核至 `0.5.0`（提交 `9f7c9d6`），新增 `gear-design adaptive` 双轴自适应离散收敛检查与收敛曲线图、支持 `case.refine_boundaries` 局部条带二分及强偏载牛顿方向修正。
+  - 三套技能全面支持 `--lang zh|en` 双语出图（英文图零中文残留）；升级 `scripts/run_*.py` 入口自动发现已登记解释器或仓库 `.venv`，新增 `.claude-plugin/plugin.json`、`CITATION.cff`、`COMMERCIAL.md`、`CONTRIBUTING.md`，并放开 Python 3.12 支持。
 
 - **2026-12-12 · v0.8.0**
   - 修正轴承刚度换算。曾使用 `stiffness_n_per_mm` 或 `stiffness_n_per_um` 的工况请用原请求重新计算。直接输入 N/m 的工况不受此问题影响。

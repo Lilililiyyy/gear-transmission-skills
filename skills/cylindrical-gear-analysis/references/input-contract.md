@@ -8,7 +8,9 @@
 
 两轮材料分别用 `material_pinion`、`material_wheel`，含 `youngs_modulus_pa`、`poisson_ratio`。单工况给 `torque_n_m`、`misalignment_m`、`modification_pinion`、`modification_wheel`。参数修形支持 `lead_crown_m`、`profile_crown_m`、`tip_relief_m`等原数据类字段；原测量曲线／曲面／组合修形协议也保留。
 
-离散设置放在 `case.phases`（每周期相位数）和 `case.strips`（每条接触线条带数），均为至少2的整数。`case.phase_offset`以基节周期计，默认0；不要用响应曲线拟合选择这个值。
+离散设置放在 `case.phases`（每周期相位数）和 `case.strips`（每条接触线条带数），均为至少2的整数。`case.phase_offset`以基节周期计，默认0；不要用响应曲线拟合选择这个值。`case.refine_boundaries`（默认 `false`）仅适用于内置 `coupled`/`independent` 齿梁模式，可在受载与未受载边界自动二分局部条带。
+
+单工况需检查两轴离散收敛时，可使用 `adaptive` 命令（或单工况请求内的顶层 `adaptive` 对象），字段白名单为 `space_levels`、`phase_levels`、`relative_tolerance`、`absolute_tolerances`；不得与 `study` 同时配置。
 
 |输入字段后缀|含义|程序换算|
 |---|---|---|

@@ -10,11 +10,12 @@ from .hertz import HertzLineResult, effective_modulus_pa, hertz_line_contact
 from .solver import ContactSolution, ContactConvergenceError, solve_contact
 from .analysis import AnalysisResult, RotationResult, analyze_pair, transmission_error_spectrum
 from .design import OperatingPoint, DesignStudy, compare_designs, sweep_parameter, robust_design_search
-from .io import export_result
+from .io import export_result, export_adaptive
+from .adaptive import AdaptiveResult, analyze_adaptive, analyze_adaptive_config
 from .config import analyze_config, modification_from_config
 from .strength import MeshRatingFactors, GearRatingFactors, StressLimits, evaluate_iso6336_explicit_factors
 from .iso_contact import ISOContactSettings, iso_single_tooth_stiffness, build_iso_compliance
 from .extended_contact import ExtendedContactSettings, extended_contact_grid
 from .shaft import LinearBearing, Shaft, ShaftSegment, ShaftSystem, solve_shaft
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

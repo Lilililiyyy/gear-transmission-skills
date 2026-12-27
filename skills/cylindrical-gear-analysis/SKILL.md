@@ -1,6 +1,6 @@
 ---
 name: cylindrical-gear-analysis
-description: 调用独立内核完成圆柱齿轮 LTCA、修形及失准比较，可耦合阶梯轴与线性轴承。输出 TE、刚度、瞬时压力带与整齿接触图，保存可复算结果。适用于直齿或斜齿、内或外啮合，也支持显式因子标准强度复算。
+description: 调用独立内核完成圆柱齿轮 LTCA、双轴自适应离散收敛、局部边界加密、修形及失准比较，可耦合阶梯轴与线性轴承。输出 TE、刚度、瞬时压力带与整齿接触图（支持中英文），保存可复算结果。适用：cylindrical spur/helical gear LTCA, lead crowning & profile modification trade-off, adaptive mesh convergence, shaft-bearing coupling, ISO 6336 explicit-factor strength check.
 license: AGPL-3.0-only
 ---
 
@@ -30,11 +30,12 @@ license: AGPL-3.0-only
 
 ```text
 python <本Skill绝对目录>/scripts/run_ltca.py check <请求.json>
-python <本Skill绝对目录>/scripts/run_ltca.py run <请求.json> --output <尚不存在的结果目录> --plots
+python <本Skill绝对目录>/scripts/run_ltca.py run <请求.json> --output <尚不存在的结果目录> --plots --lang zh
+python <本Skill绝对目录>/scripts/run_ltca.py adaptive <请求.json> --output <尚不存在的结果目录> --plots --lang zh
 python <本Skill绝对目录>/scripts/run_ltca.py replay <原结果目录> --output <尚不存在的复算目录>
 ```
 
-`--plots` 需要绘图依赖；仅计算可以省略。示例输入在 `assets/single_case.json` 与 `assets/crown_study.json`，只有用户要求示例或输入确实一致时才直接运行。
+`--plots` 需要绘图依赖；仅计算可以省略；英文图表传 `--lang en`。需要验证条带与相位数离散收敛时使用 `adaptive`（或在单工况请求内附 `adaptive` 块），并在内置齿梁模式下按需启用 `case.refine_boundaries=true` 做局部边界二分。示例输入在 `assets/single_case.json` 与 `assets/crown_study.json`，只有用户要求示例或输入确实一致时才直接运行。
 
 多方案的统一色标接触比较图由标准流程生成，位于 `plots/point_NNN/07_contact_pass_comparison.png`；三周期曲线在同一目录。默认交付这些图，使用源工程的显示范围与色带。用户明确要求另作排版时再新增图表，并保留原图及显示定义；不要为排版改写已安装库。
 
